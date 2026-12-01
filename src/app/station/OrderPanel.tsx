@@ -1,4 +1,4 @@
-import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { formatMXN } from "../../domain/money.ts";
@@ -11,6 +11,7 @@ type OrderPanelProps = {
   busy?: boolean;
   title?: string;
   sentQuantities?: Record<string, number>;
+  changedElsewhere?: boolean;
   header?: ReactNode;
   actions?: ReactNode;
   onChangeQuantity: (lineId: string, delta: number) => void;
@@ -28,6 +29,7 @@ export function OrderPanel({
   busy = false,
   title = "Orden actual",
   sentQuantities = {},
+  changedElsewhere = false,
   header,
   actions,
   onChangeQuantity,
@@ -49,6 +51,18 @@ export function OrderPanel({
           {itemCountLabel(totals.itemCount)}
         </span>
       </div>
+
+      {changedElsewhere && (
+        <p
+          role="status"
+          data-testid="account-changed"
+          className="mx-4 mb-2 flex items-start gap-2 rounded-[var(--radius-control)] bg-danger px-3 py-2 text-sm font-medium text-danger-foreground"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas
+          abiertas.
+        </p>
+      )}
 
       {header}
 

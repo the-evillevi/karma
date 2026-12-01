@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ const activeChip =
 
 export function HeaderEditor({ header, tables, onChange }: HeaderEditorProps) {
   const fields = requiredCustomerFields(header.type);
+  const idPrefix = useId();
   const tableChoices =
     header.table !== null && !tables.includes(header.table)
       ? [...tables, header.table]
@@ -97,9 +99,11 @@ export function HeaderEditor({ header, tables, onChange }: HeaderEditorProps) {
 
       {fields.map((field) => (
         <div key={field} className="flex flex-col gap-1">
-          <Label htmlFor={`customer-${field}`}>{FIELD_LABELS[field]}</Label>
+          <Label htmlFor={`${idPrefix}-customer-${field}`}>
+            {FIELD_LABELS[field]}
+          </Label>
           <Input
-            id={`customer-${field}`}
+            id={`${idPrefix}-customer-${field}`}
             type={field === "phone" ? "tel" : "text"}
             inputMode={field === "phone" ? "tel" : "text"}
             autoComplete="off"

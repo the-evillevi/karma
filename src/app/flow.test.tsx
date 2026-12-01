@@ -37,6 +37,10 @@ function panel() {
   return within(screen.getByRole("complementary"));
 }
 
+function avisos() {
+  return within(screen.getByRole("region", { name: "Avisos" }));
+}
+
 function total(): string {
   return screen.getAllByTestId("order-total")[0].textContent ?? "";
 }
@@ -82,13 +86,13 @@ describe("Review regressions", () => {
       expect(order.hasAttribute("inert")).toBe(true);
       await click(brownie);
       expect(total()).toBe("$25.00");
-      expect(screen.queryByText("Cuenta A-0001 guardada")).toBeNull();
+      expect(screen.queryByText("Cuenta guardada · Mostrador")).toBeNull();
     } finally {
       await act(async () => {
         release();
       });
     }
-    await screen.findByText("Cuenta A-0001 guardada");
+    await screen.findByText("Cuenta guardada · Mostrador");
     expect(
       Object.values(app.store.getState().orders)[0].lines.map(
         (line) => line.name,
@@ -122,7 +126,7 @@ describe("Review regressions", () => {
       });
       await click(button("Guardar cuenta"));
       await waitFor(() =>
-        expect(panel().getByRole("alert").textContent).toBe(
+        expect(avisos().getByRole("alert").textContent).toBe(
           "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
         ),
       );
@@ -232,8 +236,8 @@ describe("EVL-122 Cuentas abiertas en pantalla", () => {
     await addCokes(1);
     await chooseTable(3);
     await click(button("Guardar cuenta"));
-    expect((await screen.findByRole("status")).textContent).toContain(
-      "Cuenta A-0001 guardada",
+    expect((await avisos().findByRole("status")).textContent).toContain(
+      "Cuenta guardada · Mesa 3",
     );
     expect(panel().getByText("Sin productos")).toBeDefined();
     first.unmount();
@@ -269,14 +273,12 @@ describe("EVL-122 Cuentas abiertas en pantalla", () => {
     await click(panel().getByRole("radio", { name: "Recoger" }));
     await userEvent.type(panel().getByLabelText("Nombre del cliente"), "Ana");
     await click(button("Guardar cuenta"));
-    expect(panel().getByRole("alert").textContent).toBe(
-      "Falta teléfono del cliente.",
-    );
+    expect(avisos().getByRole("alert").textContent).toBe("Falta el teléfono");
     expect(Object.keys(store.getState().orders)).toEqual([]);
 
     await userEvent.type(panel().getByLabelText("Teléfono"), "4421234567");
     await click(button("Guardar cuenta"));
-    await screen.findByText("Cuenta A-0001 guardada");
+    await screen.findByText("Cuenta guardada · Recoger · Ana");
     expect(Object.values(store.getState().orders)[0].header.customer.name).toBe(
       "Ana",
     );
@@ -390,7 +392,7 @@ describe("EVL-124 [B] Pantalla de cocina", () => {
       panel().getByRole("button", { name: "Eliminar Coca Cola" }),
     ).toHaveProperty("disabled", true);
     await click(button("Enviar comanda"));
-    expect(panel().getByRole("alert").textContent).toBe(
+    expect(avisos().getByRole("alert").textContent).toBe(
       "No hay productos nuevos que enviar a cocina.",
     );
   });
@@ -562,7 +564,7 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
     await addWithModifiers("Latte", "$65.00");
     await chooseTable(3);
     await click(button("Guardar cuenta"));
-    await screen.findByText("Cuenta A-0001 guardada");
+    await screen.findByText("Cuenta guardada · Mesa 3");
 
     expectNewEmptyOrder();
     const [mesa3] = Object.values(store.getState().orders);

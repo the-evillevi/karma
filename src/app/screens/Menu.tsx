@@ -131,7 +131,7 @@ export function Menu() {
   const state = usePosState();
   const menu = useMenu();
   const run = useCommand();
-  const notify = useToast();
+  const toast = useToast();
   const { user } = useSession();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<OpenDialog | null>(null);
@@ -169,7 +169,7 @@ export function Menu() {
     try {
       await run(command);
     } catch (error) {
-      notify(errorMessage(error));
+      toast.error(errorMessage(error));
     } finally {
       running.current = false;
       setPending(false);

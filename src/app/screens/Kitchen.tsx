@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   NEXT_ACTION_LABELS,
@@ -12,18 +11,18 @@ import { timeOfDay, useNow } from "../clock.ts";
 import { useCommand, usePosState } from "../context.tsx";
 import { errorMessage } from "../errors.ts";
 import { StatusPill } from "../kitchen/StatusPill.tsx";
+import { useToast } from "../toast.tsx";
 
 export function Kitchen() {
   const state = usePosState();
   const run = useCommand();
-  const [failure, setFailure] = useState("");
+  const toast = useToast();
   const comandas = pendingComandas(state);
   const now = useNow();
 
   async function advance(comanda: Comanda) {
     const to = nextPreparationStatus(comanda.status);
     if (!to) return;
-    setFailure("");
     try {
       await run((current, meta) =>
         advancePreparation(current, meta, {
@@ -32,7 +31,7 @@ export function Kitchen() {
         }),
       );
     } catch (error) {
-      setFailure(errorMessage(error));
+      toast.error(errorMessage(error));
     }
   }
 
@@ -46,9 +45,6 @@ export function Kitchen() {
             : `${comandas.length} comandas pendientes`}
         </p>
       </div>
-      <p role="alert" className="min-h-5 text-sm font-medium">
-        {failure}
-      </p>
 
       {comandas.length === 0 ? (
         <div className="flex flex-col items-center gap-1 py-16 text-center">

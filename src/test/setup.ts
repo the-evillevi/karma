@@ -16,6 +16,10 @@ if (typeof document !== "undefined") {
     disconnect() {}
   };
 
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+
   const { cleanup } = await import("@testing-library/react");
   afterEach(() => cleanup());
 }

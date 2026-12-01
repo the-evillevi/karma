@@ -49,7 +49,7 @@ export function focusTarget(trigger: HTMLElement): HTMLElement | null {
 
 export function useGuardedSave(onClose: () => void) {
   const run = useCommand();
-  const notify = useToast();
+  const toast = useToast();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -59,7 +59,7 @@ export function useGuardedSave(onClose: () => void) {
     try {
       await run(command);
       onClose();
-      notify(success);
+      toast.success(success);
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {

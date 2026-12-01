@@ -5,6 +5,26 @@ import type { CustomerField } from "../domain/order-header.ts";
 import { OrderError } from "../domain/order.ts";
 import { PaymentRejectedError } from "../domain/payment.ts";
 
+const ARTICLES: Record<CustomerField, string> = {
+  name: "el",
+  phone: "el",
+  address: "la",
+};
+
+function listInSpanish(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} y ${items.at(-1)}`;
+}
+
+function missingCustomerDataMessage(fields: readonly string[]): string {
+  const named = fields
+    .filter((field): field is CustomerField => field in ARTICLES)
+    .map((field) => `${ARTICLES[field]} ${CUSTOMER_FIELD_LABELS[field]}`);
+  if (named.length === 0) return REJECTIONS["missing-customer-data"];
+  const verb = named.length === 1 ? "Falta" : "Faltan";
+  return `${verb} ${listInSpanish(named)}`;
+}
+
 const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "not-allowed": "Tu usuario no tiene permiso para esta acción.",
   "empty-order": "Agrega al menos un producto.",
@@ -15,7 +35,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "table-required": "Elige una mesa.",
   "table-unavailable": "Esa mesa no está disponible.",
   "invalid-table-count": "La cantidad de mesas debe estar entre 0 y 99.",
-  "missing-customer-data": "Faltan datos del cliente.",
+  "missing-customer-data": "Faltan datos del cliente",
   "sent-to-kitchen":
     "Lo que ya se envió a cocina no se puede quitar ni cambiar desde aquí.",
   "nothing-new": "No hay productos nuevos que enviar a cocina.",
@@ -50,10 +70,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
 export function errorMessage(error: unknown): string {
   if (error instanceof CommandRejectedError) {
     if (error.reason === "missing-customer-data") {
-      const fields = error.fields.map(
-        (field) => CUSTOMER_FIELD_LABELS[field as CustomerField] ?? field,
-      );
-      return `Falta ${fields.join(", ")} del cliente.`;
+      return missingCustomerDataMessage(error.fields);
     }
     return REJECTIONS[error.reason];
   }
