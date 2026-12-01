@@ -806,6 +806,26 @@ describe("EVL-194 [B] La cuenta en edición siempre visible", () => {
     expect(store.getState().orders.o4).toEqual(before);
   });
 
+  it("una cuenta que no está en esta caja no se presenta como cuenta nueva", async () => {
+    window.localStorage.setItem(
+      "karma.draft.v3",
+      JSON.stringify({
+        orderId: "not-here-yet",
+        baseVersion: 1,
+        header: mesa(3),
+        lines: linesOf([latte]),
+      }),
+    );
+    await renderApp(<App />, { as: "barra" });
+
+    expect(accountBar().getByText("Cuenta no encontrada")).toBeDefined();
+    expect(accountBar().queryByText("Cuenta nueva")).toBeNull();
+    await click(accountBar().getByRole("button", { name: "Nueva cuenta" }));
+
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    expect(loadDraft()).toMatchObject({ orderId: null, lines: [] });
+  });
+
   it("[B] Después de guardar, la estación queda en una cuenta nueva", async () => {
     const { store } = await renderApp(<App />, { as: "barra" });
     await click(button(/^Latte(?! Honey)/));

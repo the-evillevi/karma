@@ -82,4 +82,47 @@ test.describe("cuenta en edición", () => {
     await expect(account).toContainText("Mesa 3");
     await expect(account).toContainText("$25.00");
   });
+
+  test("a long account name keeps its folio clear of the phone toasts", async ({
+    page,
+  }) => {
+    const name =
+      "María Fernanda de los Ángeles Rodríguez Villaseñor de la Garza";
+    await page.goto("/");
+    await signIn(page, PIN.barra);
+    await addProduct(page, "Coca Cola");
+    await page.getByRole("button", { name: /^Ver orden/ }).tap();
+    const sheet = page.getByRole("dialog", { name: "Orden actual" });
+    await sheet.getByRole("radio", { name: "Entrega" }).tap();
+    await sheet.getByLabel("Nombre del cliente").fill(name);
+    await sheet.getByLabel("Teléfono").fill("5512345678");
+    await sheet.getByLabel("Dirección de entrega").fill("Calle 5 #10");
+    await sheet.getByRole("button", { name: "Guardar cuenta" }).tap();
+    await expect(sheet).toBeHidden();
+
+    await page.getByRole("link", { name: "Cuentas abiertas" }).tap();
+    await page
+      .getByRole("listitem", { name: "Cuenta A-0001" })
+      .getByRole("button", { name: "Abrir" })
+      .tap();
+    const bar = accountBar(page);
+    await expect(bar).toContainText(`Entrega · ${name} · A-0001`);
+
+    await page.getByRole("button", { name: /^Ver orden/ }).tap();
+    await sheet.getByLabel("Dirección de entrega").fill("");
+    await sheet.getByRole("button", { name: "Guardar cuenta" }).tap();
+    await sheet.getByRole("button", { name: "Cerrar menú" }).tap();
+    await expect(sheet).toBeHidden();
+
+    const toast = page
+      .getByRole("region", { name: "Avisos" })
+      .getByRole("alert")
+      .filter({ hasText: "Falta la dirección" });
+    await expect(toast).toBeVisible();
+    const barBox = await bar.boundingBox();
+    const toastBox = await toast.boundingBox();
+    if (!barBox || !toastBox) throw new Error("Bar or toast is not visible");
+    expect(barBox.height).toBeGreaterThan(56);
+    expect(toastBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height);
+  });
 });
