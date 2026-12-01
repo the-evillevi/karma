@@ -100,17 +100,18 @@ describe("EVL-119 [A] Pantalla Menú", () => {
     const app = await renderApp(<App />, { as: "barra" });
     expect(navLinks()).toContain("Menú");
     goTo("#/menu");
-    const available = row("Croissant Dulce").getByRole("switch", {
-      name: "Disponible",
-    });
-    expect(available.getAttribute("aria-checked")).toBe("true");
-    await click(available);
+    await click(
+      row("Croissant Dulce").getByRole("button", {
+        name: "Disponible Croissant Dulce",
+        pressed: false,
+      }),
+    );
     expect(
-      row("Croissant Dulce")
-        .getByRole("switch", { name: "Disponible" })
-        .getAttribute("aria-checked"),
-    ).toBe("false");
-    expect(row("Croissant Dulce").getByText("Agotado")).toBeDefined();
+      row("Croissant Dulce").getByRole("button", {
+        name: "Agotado Croissant Dulce",
+        pressed: true,
+      }),
+    ).toBeDefined();
 
     goTo("#/");
     expect(saleButton("Croissant Dulce").hasAttribute("disabled")).toBe(true);
@@ -118,7 +119,10 @@ describe("EVL-119 [A] Pantalla Menú", () => {
 
     goTo("#/menu");
     await click(
-      row("Croissant Dulce").getByRole("switch", { name: "Disponible" }),
+      row("Croissant Dulce").getByRole("button", {
+        name: "Agotado Croissant Dulce",
+        pressed: true,
+      }),
     );
     goTo("#/");
     expect(saleButton("Croissant Dulce").hasAttribute("disabled")).toBe(false);
@@ -157,7 +161,10 @@ describe("EVL-119 [A] Pantalla Menú", () => {
     ).toBeNull();
     expect(screen.queryByLabelText("Precio de Latte")).toBeNull();
     expect(
-      row("Latte").getByRole("switch", { name: "Disponible" }),
+      row("Latte").getByRole("button", {
+        name: "Disponible Latte",
+        pressed: false,
+      }),
     ).toBeDefined();
     barra.store.close();
     barra.unmount();
@@ -229,7 +236,7 @@ describe("EVL-119 [A] Review regressions", () => {
     app.store.close();
   });
 
-  it("a second tap on a pending switch is ignored", async () => {
+  it("a second tap on a pending availability toggle is ignored", async () => {
     const backing = createMemoryStorage();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -247,7 +254,9 @@ describe("EVL-119 [A] Review regressions", () => {
     const app = await renderApp(<App />, { as: "barra", storage });
     goTo("#/menu");
     const toggle = () =>
-      row("Croissant Dulce").getByRole("switch", { name: "Disponible" });
+      row("Croissant Dulce").getByRole("button", {
+        name: /^(Disponible|Agotado) Croissant Dulce$/,
+      });
     await click(toggle());
     await waitFor(() => expect(writes).toBe(1));
     await click(toggle());
@@ -255,7 +264,7 @@ describe("EVL-119 [A] Review regressions", () => {
       release();
     });
     await waitFor(() =>
-      expect(toggle().getAttribute("aria-checked")).toBe("false"),
+      expect(toggle().getAttribute("aria-pressed")).toBe("true"),
     );
     expect(writes).toBe(1);
     app.store.close();
@@ -447,7 +456,12 @@ describe("EVL-119 [B] Crear y editar productos", () => {
     const app = await renderApp(<App />, { as: "admin" });
     const crepa = "Crepa Hawaiana";
     goTo("#/menu");
-    await click(row(crepa).getByRole("button", { name: `Ocultar ${crepa}` }));
+    await click(
+      row(crepa).getByRole("button", {
+        name: `Ocultar ${crepa}`,
+        pressed: false,
+      }),
+    );
     expect(row(crepa).getByText("Oculto")).toBeDefined();
 
     goTo("#/");
@@ -457,7 +471,12 @@ describe("EVL-119 [B] Crear y editar productos", () => {
     expect(sale.queryByRole("button", { name: /^Crepa Hawaiana/ })).toBeNull();
 
     goTo("#/menu");
-    await click(row(crepa).getByRole("button", { name: `Mostrar ${crepa}` }));
+    await click(
+      row(crepa).getByRole("button", {
+        name: `Mostrar ${crepa}`,
+        pressed: true,
+      }),
+    );
     expect(row(crepa).queryByText("Oculto")).toBeNull();
     goTo("#/");
     expect(saleButton(crepa)).toBeDefined();
@@ -475,7 +494,10 @@ describe("EVL-119 [B] Crear y editar productos", () => {
       row("Latte").queryByRole("button", { name: "Ocultar Latte" }),
     ).toBeNull();
     expect(
-      row("Latte").getByRole("switch", { name: "Disponible" }),
+      row("Latte").getByRole("button", {
+        name: "Disponible Latte",
+        pressed: false,
+      }),
     ).toBeDefined();
     app.store.close();
   });
@@ -699,7 +721,10 @@ describe("EVL-119 [C] Categorías", () => {
     const app = await renderApp(<App />, { as: "admin" });
     goTo("#/menu");
     await click(
-      screen.getByRole("button", { name: "Ocultar categoría Extras" }),
+      screen.getByRole("button", {
+        name: "Ocultar categoría Extras",
+        pressed: false,
+      }),
     );
     expect(section("Extras").getByText("Oculta")).toBeDefined();
     expect(
@@ -716,7 +741,10 @@ describe("EVL-119 [C] Categorías", () => {
 
     goTo("#/menu");
     await click(
-      screen.getByRole("button", { name: "Mostrar categoría Extras" }),
+      screen.getByRole("button", {
+        name: "Mostrar categoría Extras",
+        pressed: true,
+      }),
     );
     expect(section("Extras").queryByText("Oculta")).toBeNull();
     goTo("#/");
@@ -1016,6 +1044,7 @@ describe("EVL-119 [D] Opciones de un grupo", () => {
     await click(
       groupSection("Tipo de leche").getByRole("button", {
         name: "Ocultar Coco",
+        pressed: false,
       }),
     );
     expect(
@@ -1026,16 +1055,19 @@ describe("EVL-119 [D] Opciones de un grupo", () => {
     await click(
       groupSection("Tipo de leche").getByRole("button", {
         name: "Ocultar Entera",
+        pressed: false,
       }),
     );
     await click(
       groupSection("Acompañamiento").getByRole("button", {
         name: "Ocultar Ensalada",
+        pressed: false,
       }),
     );
     await click(
       groupSection("Acompañamiento").getByRole("button", {
         name: "Ocultar Papas",
+        pressed: false,
       }),
     );
     expect(
@@ -1114,6 +1146,110 @@ describe("EVL-119 [D] Review regressions", () => {
         .getAllByRole("radio")
         .filter((radio) => radio.getAttribute("aria-checked") === "true"),
     ).toHaveLength(0);
+    app.store.close();
+  });
+});
+
+function toggleLook(button: HTMLElement) {
+  const icon = button.querySelector("svg");
+  return {
+    text: button.textContent?.trim(),
+    icon: Array.from(icon?.classList ?? []).find((name) =>
+      name.startsWith("lucide-"),
+    ),
+    iconHidden: icon?.getAttribute("aria-hidden"),
+    pressed: button.getAttribute("aria-pressed"),
+  };
+}
+
+describe("EVL-198 [A] Ocultar y Agotado como toggles con icono", () => {
+  it("[A] Ocultar y Mostrar es un toggle con ojo", async () => {
+    const app = await renderApp(<App />, { as: "admin" });
+    const crepa = "Crepa Hawaiana";
+    goTo("#/menu");
+    const hide = row(crepa).getByRole("button", { name: `Ocultar ${crepa}` });
+    expect(toggleLook(hide)).toEqual({
+      text: "Ocultar",
+      icon: "lucide-eye",
+      iconHidden: "true",
+      pressed: "false",
+    });
+
+    await click(hide);
+
+    expect(row(crepa).getByText("Oculto")).toBeDefined();
+    expect(
+      toggleLook(row(crepa).getByRole("button", { name: `Mostrar ${crepa}` })),
+    ).toEqual({
+      text: "Mostrar",
+      icon: "lucide-eye-off",
+      iconHidden: "true",
+      pressed: "true",
+    });
+    app.store.close();
+  });
+
+  it("[A] Disponible y Agotado es un toggle con paquete", async () => {
+    const app = await renderApp(<App />, { as: "barra" });
+    const croissant = "Croissant Dulce";
+    goTo("#/menu");
+    const available = row(croissant).getByRole("button", {
+      name: `Disponible ${croissant}`,
+    });
+    expect(toggleLook(available)).toEqual({
+      text: "Disponible",
+      icon: "lucide-package-check",
+      iconHidden: "true",
+      pressed: "false",
+    });
+
+    await click(available);
+
+    expect(
+      toggleLook(
+        row(croissant).getByRole("button", { name: `Agotado ${croissant}` }),
+      ),
+    ).toEqual({
+      text: "Agotado",
+      icon: "lucide-package-x",
+      iconHidden: "true",
+      pressed: "true",
+    });
+    goTo("#/");
+    expect(saleButton(croissant).hasAttribute("disabled")).toBe(true);
+    app.store.close();
+  });
+
+  it("[A] Los dos toggles no se confunden", async () => {
+    const app = await renderApp(<App />, { as: "admin" });
+    const crepa = "Crepa Hawaiana";
+    goTo("#/menu");
+    await click(row(crepa).getByRole("button", { name: `Ocultar ${crepa}` }));
+    await click(
+      row(crepa).getByRole("button", { name: `Disponible ${crepa}` }),
+    );
+
+    const visibility = row(crepa).getByRole("button", {
+      name: `Mostrar ${crepa}`,
+      pressed: true,
+    });
+    const availability = row(crepa).getByRole("button", {
+      name: `Agotado ${crepa}`,
+      pressed: true,
+    });
+    expect(visibility).not.toBe(availability);
+    expect(toggleLook(visibility)).toEqual({
+      text: "Mostrar",
+      icon: "lucide-eye-off",
+      iconHidden: "true",
+      pressed: "true",
+    });
+    expect(toggleLook(availability)).toEqual({
+      text: "Agotado",
+      icon: "lucide-package-x",
+      iconHidden: "true",
+      pressed: "true",
+    });
     app.store.close();
   });
 });
