@@ -42,6 +42,7 @@ import { EMPTY_DRAFT, loadDraft, useDraft } from "../draft.ts";
 import type { Draft } from "../draft.ts";
 import { errorMessage } from "../errors.ts";
 import { newId } from "../ids.ts";
+import { AccountBar } from "../station/AccountBar.tsx";
 import { HeaderEditor } from "../station/HeaderEditor.tsx";
 import { ModifierDialog } from "../station/ModifierDialog.tsx";
 import { OrderPanel, itemCountLabel } from "../station/OrderPanel.tsx";
@@ -206,6 +207,10 @@ export function Station() {
     setTicket(after.orders[input.orderId]);
   }
 
+  function startNewAccount() {
+    if (!busyRef.current) setDraft(EMPTY_DRAFT);
+  }
+
   const empty = lines.length === 0;
   const actions = (
     <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
@@ -235,7 +240,7 @@ export function Station() {
           variant="ghost"
           size="sm"
           disabled={busy}
-          onClick={() => setDraft(EMPTY_DRAFT)}
+          onClick={startNewAccount}
         >
           {draft.orderId !== null
             ? "Dejar de editar la cuenta"
@@ -278,15 +283,23 @@ export function Station() {
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Venta</h1>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
-        <ProductGrid catalog={forSale(menu)} onPick={pick} busy={busy} />
-      </div>
+      <AccountBar
+        account={account}
+        editingSavedAccount={draft.orderId !== null}
+        busy={busy}
+        onStartNew={startNewAccount}
+      />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
+          <ProductGrid catalog={forSale(menu)} onPick={pick} busy={busy} />
+        </div>
 
-      <aside className="hidden w-[24rem] shrink-0 flex-col border-l border-border bg-card lg:flex">
-        {panel}
-      </aside>
+        <aside className="hidden w-[24rem] shrink-0 flex-col border-l border-border bg-card lg:flex">
+          {panel}
+        </aside>
+      </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
         <Button
