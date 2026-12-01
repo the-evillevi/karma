@@ -693,4 +693,36 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
 
     expectNewEmptyOrder();
   });
+
+  it("charging an order keeps the new order another tab started meanwhile", async () => {
+    const { store } = await renderApp(<App />, { as: "barra" });
+    await addWithModifiers("Americano", "$50.00");
+    await chooseTable(3);
+    await click(button("Cobrar · $50.00"));
+    const checkout = within(await screen.findByRole("dialog"));
+    await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+
+    const otherTab = JSON.stringify({
+      orderId: null,
+      baseVersion: null,
+      header: mostrador,
+      lines: linesOf([brownie]),
+    });
+    act(() => {
+      window.localStorage.setItem(DRAFT_KEY, otherTab);
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: DRAFT_KEY,
+          newValue: otherTab,
+          storageArea: window.localStorage,
+        }),
+      );
+    });
+    await click(checkout.getByRole("button", { name: "Registrar pago" }));
+    await screen.findByRole("article", { name: "Ticket A-0001" });
+
+    expect(Object.values(store.getState().orders)[0].status).toBe("paid");
+    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Brownie"]);
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBe(otherTab);
+  });
 });
