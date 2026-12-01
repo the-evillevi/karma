@@ -2,8 +2,10 @@ import { Delete } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useSession } from "../context.tsx";
+import { useToast } from "../toast.tsx";
 
 const PIN_LENGTH = 4;
+const WRONG_PIN = "PIN incorrecto";
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 const keyClass =
@@ -11,6 +13,7 @@ const keyClass =
 
 export function Login() {
   const { signIn } = useSession();
+  const toast = useToast();
   const [pin, setPin] = useState("");
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -27,6 +30,7 @@ export function Login() {
     if (!accepted) {
       setFailed(true);
       setPin("");
+      toast.error(WRONG_PIN);
     }
   }
 
@@ -55,9 +59,7 @@ export function Login() {
         ))}
       </div>
 
-      <p role="alert" className="min-h-5 text-sm font-medium">
-        {failed ? "PIN incorrecto" : ""}
-      </p>
+      <p className="min-h-5 text-sm font-medium">{failed ? WRONG_PIN : ""}</p>
 
       <div className="grid w-full max-w-xs grid-cols-3 gap-3">
         {KEYS.map((digit) => (
