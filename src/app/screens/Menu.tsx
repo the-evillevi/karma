@@ -400,9 +400,6 @@ export function Menu() {
                                     <span className="min-w-0">
                                       {product.name}
                                     </span>
-                                    {!product.available && (
-                                      <Badge variant="secondary">Agotado</Badge>
-                                    )}
                                     {!product.active && (
                                       <Badge variant="outline">Oculto</Badge>
                                     )}
