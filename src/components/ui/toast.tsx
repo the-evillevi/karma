@@ -16,7 +16,7 @@ function ToastViewport({
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
       className={cn(
-        "fixed inset-x-0 bottom-20 z-[60] m-0 flex list-none flex-col items-center gap-2 px-4 outline-none lg:bottom-6",
+        "pointer-events-none fixed inset-x-0 top-[calc(var(--app-header-height)+0.5rem)] z-[60] mx-auto my-0 flex w-full max-w-[30rem] list-none flex-col items-center gap-2 px-4 outline-none lg:top-auto lg:bottom-6",
         className,
       )}
       {...props}
@@ -30,7 +30,7 @@ const toastVariants = cva(
     variants: {
       variant: {
         success: "bg-success text-success-foreground",
-        error: "bg-danger text-danger-foreground",
+        error: "order-first bg-danger text-danger-foreground",
       },
     },
   },

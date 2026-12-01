@@ -37,7 +37,7 @@ export function App() {
 
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-40 flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-4 sm:px-4">
+      <header className="sticky top-0 z-40 flex min-h-[var(--app-header-height)] items-center gap-2 border-b border-border bg-card px-3 sm:gap-4 sm:px-4">
         <a
           href={hrefFor("/")}
           className="font-display text-2xl leading-none text-foreground"

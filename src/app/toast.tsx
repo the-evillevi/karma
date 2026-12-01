@@ -1,5 +1,13 @@
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Toast,
   ToastClose,
@@ -9,7 +17,8 @@ import {
 } from "@/components/ui/toast";
 import type { ToastVariant } from "@/components/ui/toast";
 
-type Notice = { id: number; variant: ToastVariant; message: string };
+type Notice = { id: number; message: string };
+type Notices = Record<ToastVariant, Notice | null>;
 
 export type Notify = {
   success: (message: string) => void;
@@ -21,44 +30,72 @@ const DURATIONS: Record<ToastVariant, number> = {
   error: 8000,
 };
 
+const SHOWN_FIRST: ToastVariant[] = ["error", "success"];
+
 const ignore = () => {};
 const ToastContext = createContext<Notify>({ success: ignore, error: ignore });
+const HostContext = createContext<(host: HTMLElement | null) => void>(ignore);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notices, setNotices] = useState<Notices>({
+    error: null,
+    success: null,
+  });
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const nextId = useRef(0);
   const notify = useMemo<Notify>(() => {
     const show = (variant: ToastVariant) => (message: string) => {
       nextId.current += 1;
-      setNotice({ id: nextId.current, variant, message });
+      const notice = { id: nextId.current, message };
+      setNotices((current) => ({ ...current, [variant]: notice }));
     };
     return { success: show("success"), error: show("error") };
   }, []);
 
+  function dismiss(variant: ToastVariant, id: number) {
+    setNotices((current) =>
+      current[variant]?.id === id ? { ...current, [variant]: null } : current,
+    );
+  }
+
+  const viewport = <ToastViewport label="Avisos" />;
+
   return (
     <ToastContext.Provider value={notify}>
-      <ToastRegion label="Avisos" swipeDirection="right">
-        {children}
-        {notice && (
-          <Toast
-            key={notice.id}
-            variant={notice.variant}
-            duration={DURATIONS[notice.variant]}
-            onOpenChange={(open) => {
-              if (!open)
-                setNotice((current) =>
-                  current?.id === notice.id ? null : current,
-                );
-            }}
-          >
-            <ToastDescription>{notice.message}</ToastDescription>
-            <ToastClose aria-label="Cerrar aviso" />
-          </Toast>
-        )}
-        <ToastViewport label="Avisos" />
-      </ToastRegion>
+      <HostContext.Provider value={setHost}>
+        <ToastRegion label="Avisos" swipeDirection="right">
+          {children}
+          {SHOWN_FIRST.map((variant) => {
+            const notice = notices[variant];
+            if (!notice) return null;
+            return (
+              <Toast
+                key={notice.id}
+                variant={variant}
+                duration={DURATIONS[variant]}
+                onOpenChange={(open) => {
+                  if (!open) dismiss(variant, notice.id);
+                }}
+              >
+                <ToastDescription>{notice.message}</ToastDescription>
+                <ToastClose aria-label="Cerrar aviso" />
+              </Toast>
+            );
+          })}
+          {host ? createPortal(viewport, host) : viewport}
+        </ToastRegion>
+      </HostContext.Provider>
     </ToastContext.Provider>
   );
+}
+
+export function ToastHost() {
+  const setHost = useContext(HostContext);
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => setHost(node),
+    [setHost],
+  );
+  return <div ref={attach} className="contents" />;
 }
 
 export function useToast(): Notify {

@@ -35,7 +35,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "table-required": "Elige una mesa.",
   "table-unavailable": "Esa mesa no está disponible.",
   "invalid-table-count": "La cantidad de mesas debe estar entre 0 y 99.",
-  "missing-customer-data": "Faltan datos del cliente.",
+  "missing-customer-data": "Faltan datos del cliente",
   "sent-to-kitchen":
     "Lo que ya se envió a cocina no se puede quitar ni cambiar desde aquí.",
   "nothing-new": "No hay productos nuevos que enviar a cocina.",

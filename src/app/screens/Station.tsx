@@ -46,7 +46,7 @@ import { HeaderEditor } from "../station/HeaderEditor.tsx";
 import { ModifierDialog } from "../station/ModifierDialog.tsx";
 import { OrderPanel, itemCountLabel } from "../station/OrderPanel.tsx";
 import { ProductGrid } from "../station/ProductGrid.tsx";
-import { useToast } from "../toast.tsx";
+import { ToastHost, useToast } from "../toast.tsx";
 
 type Editing =
   | { kind: "add"; product: Product }
@@ -92,6 +92,8 @@ export function Station() {
   const totals = orderTotals(lines, menu.taxRateBps);
   const account = draft.orderId ? state.orders[draft.orderId] : undefined;
   const sentQuantities = account?.sentQuantities ?? {};
+  const changedElsewhere =
+    account !== undefined && account.version !== draft.baseVersion;
   const mayCharge = user ? can(user.role, "charge") : false;
 
   function setLines(next: OrderLine[]) {
@@ -250,6 +252,7 @@ export function Station() {
       busy={busy}
       taxRateBps={menu.taxRateBps}
       sentQuantities={sentQuantities}
+      changedElsewhere={changedElsewhere}
       header={
         <HeaderEditor
           header={draft.header}
@@ -307,6 +310,7 @@ export function Station() {
             </SheetDescription>
           </SheetHeader>
           {panel}
+          <ToastHost />
         </SheetContent>
       </Sheet>
 
