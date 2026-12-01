@@ -88,7 +88,9 @@ describe("EVL-124 [F] Cronómetro en Cocina", () => {
     const app = await renderApp(<App />, { as: "barra", storage });
 
     expect(
-      card().getByRole("button", { name: /^Lista\s*·\s*2 min$/ }),
+      card().getByRole("button", {
+        name: /^Lista\s*·\s*2 min, por vencer$/,
+      }),
     ).toBeDefined();
     expect(card().getByText("Lista")).toBeDefined();
     app.store.close();
@@ -100,7 +102,9 @@ describe("EVL-124 [F] Cronómetro en Cocina", () => {
     vi.setSystemTime(new Date("2026-11-15T10:17:30.000-06:00"));
     goTo("#/cocina");
     const app = await renderApp(<App />, { as: "barra", storage });
-    const pill = card().getByRole("button", { name: /^Lista\s*·\s*2 min$/ });
+    const pill = card().getByRole("button", {
+      name: /^Lista\s*·\s*2 min, por vencer$/,
+    });
 
     await userEvent.hover(pill);
     expectTimes((await screen.findByRole("tooltip")).textContent ?? "");
@@ -151,15 +155,53 @@ describe("EVL-124 [F] Cronómetro en Cocina", () => {
     goTo("#/cocina");
     const app = await renderApp(<App />, { as: "barra", storage });
     expect(
-      card().getByRole("button", { name: /^Lista\s*·\s*2 min$/ }),
+      card().getByRole("button", {
+        name: /^Lista\s*·\s*2 min, por vencer$/,
+      }),
     ).toBeDefined();
 
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
     expect(
-      card().getByRole("button", { name: /^Lista\s*·\s*3 min$/ }),
+      card().getByRole("button", { name: /^Lista\s*·\s*3 min, vencida$/ }),
     ).toBeDefined();
+    app.store.close();
+  });
+});
+
+describe("EVL-124 [G] Tiempo objetivo en Cocina", () => {
+  it("[G] El aviso no depende sólo del color", async () => {
+    const storage = await comandaReadyAt1015();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-15T10:16:00.000-06:00"));
+    goTo("#/cocina");
+    const app = await renderApp(<App />, { as: "barra", storage });
+
+    const onTime = card().getByRole("button", { name: /^Lista\s*·\s*1 min$/ });
+    expect(onTime.dataset.urgency).toBe("on-time");
+    expect(onTime.querySelector("svg")).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    const dueSoon = card().getByRole("button", {
+      name: /^Lista\s*·\s*1 min, por vencer$/,
+    });
+    expect(dueSoon.dataset.urgency).toBe("due-soon");
+    expect(dueSoon.querySelector("svg")).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(90_000);
+    });
+    const overdue = card().getByRole("button", {
+      name: /^Lista\s*·\s*3 min, vencida$/,
+    });
+    expect(overdue.dataset.urgency).toBe("overdue");
+    expect(overdue.querySelector("svg")).not.toBeNull();
+    expect(overdue.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
     app.store.close();
   });
 });

@@ -186,3 +186,11 @@ export function durationLabel(minutes: number): string {
   const remainder = minutes % 60;
   return remainder === 0 ? `${hours} h` : `${hours} h ${remainder} min`;
 }
+
+export type Urgency = "on-time" | "due-soon" | "overdue";
+
+export function urgency(comanda: Comanda, now: string): Urgency {
+  void comanda;
+  void now;
+  throw new Error("not implemented");
+}
