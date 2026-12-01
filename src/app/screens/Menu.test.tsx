@@ -15,7 +15,14 @@ import {
 import { saveOrder } from "../../domain/commands.ts";
 import { resolveModifiers } from "../../domain/modifiers.ts";
 import { addLine } from "../../domain/order.ts";
-import { admin, catalog, latte, luis, meta } from "../../domain/testing.ts";
+import {
+  admin,
+  brownie,
+  catalog,
+  latte,
+  luis,
+  meta,
+} from "../../domain/testing.ts";
 import { App } from "../App.tsx";
 import { renderApp } from "../testing.tsx";
 
@@ -1245,6 +1252,37 @@ describe("EVL-198 [A] Ocultar y Agotado como toggles con icono", () => {
       pressed: "true",
     });
     expect(toggleLook(availability)).toEqual({
+      text: "Agotado",
+      icon: "lucide-package-x",
+      iconHidden: "true",
+      pressed: "true",
+    });
+    app.store.close();
+  });
+  it("[A] Agotado se ve sólo en el interruptor", async () => {
+    const soldOut = setProductAvailability(
+      emptyState(),
+      meta("brownie-sold-out", admin),
+      { productId: brownie.id, available: false },
+      catalog,
+    );
+    const app = await renderApp(<App />, {
+      as: "admin",
+      storage: createMemoryStorage([soldOut]),
+    });
+    goTo("#/menu");
+
+    const name = screen.getByText("Brownie", { selector: "span" });
+    expect(name.parentElement?.textContent).toBe("Brownie");
+    expect(row("Brownie").getAllByText("Agotado")).toHaveLength(1);
+    expect(
+      toggleLook(
+        row("Brownie").getByRole("button", {
+          name: "Agotado Brownie",
+          pressed: true,
+        }),
+      ),
+    ).toEqual({
       text: "Agotado",
       icon: "lucide-package-x",
       iconHidden: "true",
