@@ -1,4 +1,5 @@
 import { useRef, useState, type MouseEvent } from "react";
+import { AlarmClock, TriangleAlert } from "lucide-react";
 import { badgeVariants } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -12,8 +13,16 @@ import {
   durationLabel,
   timeInStatus,
   totalMinutes,
+  urgency,
 } from "../../domain/comanda.ts";
+import type { Urgency } from "../../domain/comanda.ts";
 import type { Comanda } from "../../domain/journal.ts";
+
+const URGENCY_BADGES = {
+  "on-time": null,
+  "due-soon": { variant: "warning", Icon: AlarmClock, label: "por vencer" },
+  overdue: { variant: "danger", Icon: TriangleAlert, label: "vencida" },
+} as const satisfies Record<Urgency, unknown>;
 
 export function StatusPill({
   comanda,
@@ -26,6 +35,9 @@ export function StatusPill({
   const openOnPointerDown = useRef(false);
   const times = timeInStatus(comanda, now);
   const currentMinutes = times.find((time) => time.current)?.minutes ?? 0;
+  const late = urgency(comanda, now);
+  const warning = URGENCY_BADGES[late];
+  const name = `${PREPARATION_LABELS[comanda.status]} · ${durationLabel(currentMinutes)}`;
 
   function toggle(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -41,15 +53,20 @@ export function StatusPill({
             type="button"
             className={cn(
               badgeVariants({
-                variant: comanda.status === "queued" ? "pending" : "outline",
+                variant:
+                  warning?.variant ??
+                  (comanda.status === "queued" ? "pending" : "outline"),
               }),
               "relative overflow-visible after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']",
             )}
+            aria-label={warning ? `${name}, ${warning.label}` : name}
+            data-urgency={late}
             onPointerDown={() => {
               openOnPointerDown.current = open;
             }}
             onClick={toggle}
           >
+            {warning && <warning.Icon aria-hidden="true" />}
             <span>{PREPARATION_LABELS[comanda.status]}</span>
             <span className="tabular-nums">
               · {durationLabel(currentMinutes)}
