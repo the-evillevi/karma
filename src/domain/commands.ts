@@ -33,6 +33,7 @@ export type CommandRejection =
   | "unknown-category"
   | "invalid-sku"
   | "duplicate-sku"
+  | "duplicate-product-name"
   | "invalid-category-name"
   | "duplicate-category"
   | "invalid-move"

@@ -133,6 +133,9 @@ export function createProduct(
   ) {
     throw new CommandRejectedError("duplicate-sku");
   }
+  if (nameTaken(current, name)) {
+    throw new CommandRejectedError("duplicate-product-name");
+  }
   return {
     ...meta,
     actor: structuredClone(meta.actor),
@@ -172,6 +175,13 @@ export function updateProduct(
   const name = input.name?.trim();
   if (name === "") {
     throw new CommandRejectedError("invalid-name");
+  }
+  if (
+    name !== undefined &&
+    normalizedName(name) !== normalizedName(product.name) &&
+    nameTaken(current, name, productId)
+  ) {
+    throw new CommandRejectedError("duplicate-product-name");
   }
   if (
     categoryId !== undefined &&
@@ -550,6 +560,14 @@ export function moveProduct(
 
 function normalizedName(name: string): string {
   return name.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function nameTaken(menu: Catalog, name: string, exceptId?: string): boolean {
+  return menu.products.some(
+    (candidate) =>
+      candidate.id !== exceptId &&
+      normalizedName(candidate.name) === normalizedName(name),
+  );
 }
 
 function categoryName(value: string, others: Category[]): string {
