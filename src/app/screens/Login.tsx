@@ -21,6 +21,7 @@ export function Login() {
   async function press(digit: string) {
     if (checking || pin.length >= PIN_LENGTH) return;
     const next = pin + digit;
+    if (failed) toast.clearError();
     setFailed(false);
     setPin(next);
     if (next.length < PIN_LENGTH) return;

@@ -23,6 +23,7 @@ type Notices = Record<ToastVariant, Notice | null>;
 export type Notify = {
   success: (message: string) => void;
   error: (message: string) => void;
+  clearError: () => void;
 };
 
 const DURATIONS: Record<ToastVariant, number> = {
@@ -33,7 +34,11 @@ const DURATIONS: Record<ToastVariant, number> = {
 const SHOWN_FIRST: ToastVariant[] = ["error", "success"];
 
 const ignore = () => {};
-const ToastContext = createContext<Notify>({ success: ignore, error: ignore });
+const ToastContext = createContext<Notify>({
+  success: ignore,
+  error: ignore,
+  clearError: ignore,
+});
 const HostContext = createContext<(host: HTMLElement | null) => void>(ignore);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -49,7 +54,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const notice = { id: nextId.current, message };
       setNotices((current) => ({ ...current, [variant]: notice }));
     };
-    return { success: show("success"), error: show("error") };
+    const clearError = () =>
+      setNotices((current) =>
+        current.error ? { ...current, error: null } : current,
+      );
+    return { success: show("success"), error: show("error"), clearError };
   }, []);
 
   function dismiss(variant: ToastVariant, id: number) {
