@@ -1,54 +1,136 @@
-# ADR-001: Offline-first storage and synchronization
+# ADR-001: Offline-first storage and multi-device sync
 
-**Status:** Proposed for EVL-114 review  
-**Date:** 2026-09-29
+**Status:** Proposed for EVL-114 review. Revised on 1 December 2026; the open decisions are listed at the end.
+**First draft:** 29 September 2026 (single cash-register writer). This revision replaces it.
 
-## Pilot scope (17 November 2026)
+## Context
 
-The pilot implements only the local half of this decision: the RxDB journal of immutable command batches on one device (`src/data/rxdb-storage.ts`, described in `docs/architecture.md`). Supabase, the writer lease, authentication beyond a local PIN, and conflict handling are not built yet; they are EVL-126 slices [C]–[E] and EVL-118 [D]. Nothing below about the server is in the running app.
+- Karma runs on **at least 2 tablets and 3 phones at the same time** (Levi, 24 November 2026). All of them capture operations: waiters take orders on phones and the register charges on a tablet. An account opened on a phone must show up on the register tablet.
+- The network must never block a sale.
+- The business signs in with one Supabase account (Carlos's, `abboth.com@outlook.com`). Staff use the roles **Admin**, **Barra** and **Mesero**, each with a PIN, as sub-accounts of that account (EVL-118 [C], [D]).
+- Customer data (name, phone, delivery address) travels inside order headers. Loyalty needs it (EVL-196), so it is kept, behind RLS and the privacy notice (EVL-202).
+
+### What exists today (`main`, 1 December 2026)
+
+Every device keeps a **journal** of immutable command batches in RxDB over IndexedDB (`src/data/rxdb-storage.ts`). State is rebuilt by replaying the journal in local append order (`replay` / `applyBatch` in `src/domain/journal.ts`). Tabs on the same device share the journal through Web Locks, and saves and charges carry `expectedVersion` so a stale tab is rejected with `account-changed`. See `docs/architecture.md`.
+
+Nothing leaves the device yet. EVL-126 [C] (push queue) has failing tests on branch `evl-126-c-cola-de-sincronizacion`; [D] adds Supabase.
+
+Three things in the current code assume a single device and must change before devices share a journal:
+
+1. **`applyBatch` trusts every batch.** The rules (`expectedVersion`, `table-unavailable`, "already paid") run only when the deciding device builds the batch. Replaying another device's batch applies it blindly, so a second `order-saved` silently replaces the first device's lines, and a second `sale-closed` silently replaces the first payment.
+2. **Folios are one counter.** `folioFor(state.lastFolioNumber + 1)` gives `A-0005` to two devices that each create an account while offline.
+3. **The first draft's single writer.** It allowed one "active cash-register writer" with a lease. That contradicts two tablets and three phones that all capture and charge.
 
 ## Decision
 
-Use the existing Vite + React client, RxDB with the Dexie/IndexedDB storage adapter for device-local data, and Supabase Postgres for authenticated cloud acknowledgement and shared projections. Financial commands are written locally as one immutable document containing the complete ordered event batch. A single `command_batches` row is the server commit point; PostgreSQL commits the envelope and all its events atomically. Local views and future server projections are derived and replayable. This prototype does not claim a cross-collection transaction.
+### 1. The journal is the only thing that syncs
 
-The client sends each batch with a stable `commandId`; events use `${commandId}:${zeroBasedIndex}`. A server unique constraint makes retries idempotent. If the server already has that command ID, the client compares the full canonical batch. Identical content records a local acknowledgement; different content is a command conflict for owner reconciliation. It is never overwritten. The server response is written to a separate local receipt collection only after acknowledgement. A crash after the server commit and before the local receipt therefore retries the same immutable batch and gets one stored server row.
+Batches travel unchanged, in both directions. No mutable document is replicated, and state is never sent: every device derives it by replaying the same batches.
 
-The POC captures a synthetic product, quantity, line and modifier snapshots, integer centavos, catalog price version, tax rate in basis points, and whether IVA is included. It does not look up live catalog data when replaying an offline sale. Financial status remains independent of preparation status under the EVL-113 lifecycle contract. Preparation commands use the same immutable command envelope but must not alter financial totals.
+### 2. The server is an append-only log
+
+Supabase Postgres has one table, `command_batches`:
+
+| Column        | Meaning                                                                        |
+| ------------- | ------------------------------------------------------------------------------ |
+| `server_seq`  | `bigint generated always as identity`: the one order every device replays in   |
+| `command_id`  | unique; the batch's `commandId`                                                |
+| `device_id`   | the device that decided the batch                                              |
+| `batch`       | the complete `CommandBatch` as `jsonb`                                         |
+| `received_at` | server time, for diagnostics only                                              |
+
+RLS allows the business account to insert and select, and nobody to update or delete. Pushing a `command_id` that already exists with identical content answers "duplicate"; with different content it answers "conflict" and changes nothing. That is `receiveBatch` in the EVL-126 [C] tests.
+
+### 3. Push own batches, pull everyone's
+
+- **Push (EVL-126 [C], [D]).** Each device sends its unacknowledged batches one at a time, in local order, and stops at the first failure so that later batches never overtake an earlier one. An acknowledgement is stored locally, apart from the batch.
+- **Pull (new).** Each device keeps a checkpoint, the highest `server_seq` it has. It asks for `server_seq > checkpoint` when it starts, when it reconnects, and when Supabase Realtime announces an insert. Polling is a fallback if Realtime drops.
+
+### 4. One order for everyone: the server sequence
+
+A device's journal has two parts:
+
+1. **Confirmed:** every batch the server has, its own and other devices', in `server_seq` order.
+2. **Pending:** its own batches the server hasn't acknowledged yet, in local order, after the confirmed ones.
+
+State = replay(confirmed) followed by replay(pending). When a pulled batch arrives, it goes into the confirmed part, and the pending part is replayed again on top of it (a rebase). Replay is deterministic, so two devices that have seen the same confirmed prefix have the same state. Nobody waits for the server to keep selling. The server only fixes the order afterwards.
+
+Timestamps (`at`) stay device-local time with offset. They are shown and reported, but never used for ordering, so a wrong clock moves a time on a ticket, not a result.
+
+### 5. Replay detects conflicts instead of trusting the deciding device
+
+An event that depends on the state it was decided against records that state:
+
+- `order-saved`, `comanda-sent` and `sale-closed` (and EVL-125's cancellations) carry the order's `baseVersion`.
+
+On replay, if the order's current version is not `baseVersion`, the batch is **kept in the journal but not applied**. It is listed as "requiere revisión", together with the account it targeted. This is EVL-157 [A]. Nothing is overwritten and nothing is dropped. Every device reaches the same verdict, because they all replay the same order.
+
+Consequences:
+
+- **Two devices edit the same account offline.** The first one the server receives wins. The other one's edit waits for review, and both versions are kept.
+- **Two devices charge the same account.** The second `sale-closed` is a conflict. Admin sees that the account was charged twice and corrects it with EVL-125 [C] (anulación). Money is never merged or replaced.
+- **Comanda progress** (`preparation-advanced`) needs no version: kitchen state only moves forward. A step that arrives late on replay is recorded in `statusHistory` and doesn't move the status backwards.
+
+### 6. Last write wins only where no money is involved
+
+Menu edits (`product-updated` and the other menu events), table count and product availability merge field by field. Whatever comes later in server order wins. Admin sees the result on every device. Two products created with the same name on two offline devices both survive (EVL-198 [C] can't see across devices). They can be renamed afterwards.
+
+### 7. Folios are per device
+
+Each device gets a letter when it is enrolled (§8): the first is `A`, then `B`, `C`… Its folios are `<letter>-<n>`, counting only its own accounts. A device can print a folio offline, folios never collide, and the existing `A-` folios stay valid.
+
+### 8. Devices and sign-in; no single writer
+
+- **Enrolment.** A device is enrolled by signing in once with the business account (Supabase Auth, EVL-118 [D]). Enrolment stores the device's ID and folio letter. Staff then unlock it with their PIN.
+- **No single writer.** Any enrolled device may charge when the person signed in has a role that allows it (Admin, Barra). §5 handles two devices charging the same account. The cash-register lease from the first draft is dropped.
+- **Users are journal events.** Users, roles and PIN digests are journal events (EVL-118 [C]), so they reach every device. A four-digit PIN protects only on a trusted device. The real gate is the business account on the device.
+- **Revocation.** Signing a device out in Supabase revokes its session. A device that is offline keeps working until it reconnects; that is accepted.
+
+### 9. Without internet, devices don't see each other
+
+There is no device-to-device sync on the local network. During an outage:
+
+- every device keeps selling;
+- devices converge when the connection returns;
+- an account opened on a phone doesn't reach the register tablet or the kitchen until then.
+
+A mobile-data fallback (a phone hotspot, or a router with LTE backup) keeps them connected. That is far cheaper than LAN sync. How often the café's internet fails is a question for Carlos.
+
+### 10. Backups
+
+The Supabase copy is operational, not a historical backup. EVL-111 still applies: Karma doesn't promise automatic history, and the owner keeps manual exports (EVL-127). The Supabase Pro plan, with daily backups kept 7 days, is the production target; check current pricing before budgeting.
 
 ## Alternatives considered
 
-| Option | Tradeoff |
-| --- | --- |
-| Plain IndexedDB plus hand-written schemas | Small dependency set, but requires rebuilding local schema validation, migrations, reactive queries, and replication coordination. |
-| RxDB built-in Supabase replication | Convenient for mutable documents. Its upsert/conflict model is a poor fit for append-only cash facts where last-write-wins could silently replace a sale. |
-| Supabase as the only write store | Central validation is useful while connected but makes order capture unavailable during an outage. |
-| SQLite/WASM on each device | Strong local relational transactions, but introduces extra packaging and migration work for this browser-first Vite POC. Revisit if IndexedDB transaction or size limits become a measured issue. |
+| Option                                                        | Why not                                                                                                                                                                                         |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Single cash-register writer with a lease (first draft)        | Contradicts several devices that capture and charge.                                                                                                                                            |
+| RxDB's built-in Supabase replication                          | Built for mutable documents with last-write-wins conflict handling. Our batches are immutable, and we need the server's sequence and the duplicate/conflict answer. Revisit if the custom pull code grows. |
+| Server re-validates every command (domain rules in Postgres)  | Duplicates the domain in SQL. Deterministic replay already gives every device the same verdict.                                                                                                 |
+| CRDTs (Automerge, Yjs)                                        | They merge concurrent edits automatically, and money must not merge silently. Adds a large dependency.                                                                                          |
+| Line-level events instead of whole-order `order-saved`        | Two waiters adding to the same account would merge without a conflict. That is a larger change to the journal. Revisit if conflicts on the same account turn out to be frequent (decision 2 below). |
+| LAN sync (WebRTC or a local hub)                              | WebRTC needs a signalling server, which means internet. A hub is one more device to maintain. A mobile-data fallback is cheaper.                                                                |
+| Supabase as the only write store                              | An outage stops sales.                                                                                                                                                                          |
 
-RxDB’s Dexie adapter is used here because it persists in browser IndexedDB and is available in the project’s current browser target. Finance synchronization is custom insert-and-confirm code rather than generic document replication. [RxDB Dexie storage](https://rxdb.info/rx-storage-dexie.html), [RxDB replication](https://rxdb.info/replication.html), [RxDB Supabase replication](https://rxdb.info/replication-supabase.html).
+## Plan
 
-## Identity, writer lease, and authorization window
+| Step                                                                 | Where                     |
+| -------------------------------------------------------------------- | ------------------------- |
+| Push queue: rebase the red tests on `main`, remove their comments    | EVL-126 [C]               |
+| `command_batches` table, RLS, local acknowledgements                 | EVL-126 [D]               |
+| Pull, checkpoint, Realtime and rebase (§3, §4)                       | New slice, see decision 1 |
+| `baseVersion` on events, conflicts kept on replay (§5)               | EVL-157 [A], moved to M1  |
+| Device enrolment and folio letters (§7, §8)                          | EVL-118 [D]               |
+| Users as journal events                                              | EVL-118 [C]               |
+| Snapshots, so startup doesn't replay months of five devices          | Later; measure first      |
 
-The server binds a user to a branch membership and a logical registered-device ID. A branch has at most one cash-register lease, identified by device and lease IDs with a server-checked validity interval. This is not proof of physical-device identity: someone with the same account can copy a public device ID and lease into another browser. EVL-118 must add device enrollment/session binding and define how device replacement revokes old sessions before the system can claim one physical active writer. The prototype grants cash capture only to the registered active cash device and the `duena`, `encargado`, or `barra` roles. Preparation devices have a separate allowed event set and role check. This is a narrow proof, not the final EVL-118 role/action matrix or device enrollment flow.
+`docs/domain/order-lifecycle.md` drops its single-writer rule in the same change as this ADR.
 
-While disconnected, a cashier can use a previously loaded lease until its locally observed expiration. A device cannot receive a server revocation while offline, and its wall clock is not trusted; a deliberate clock change or compromised device can extend local behavior. On reconnect Postgres rechecks device status and lease validity, and rejected batches remain local for reconciliation. The client clears cached authorization when it receives an online denial or discovers a missing, expired, or revoked lease. It uses cached authorization only when network access is actually unavailable. This is an availability window, not offline proof of current server authorization.
+## Open decisions (Levi)
 
-The browser receives only Supabase’s publishable/anon key and relies on RLS. The service-role key is used only by the ignored local fixture bootstrap and test runner. Supabase documents RLS as the mechanism for controlling access from browser clients; EVL-118 must harden each role/action and server-side device enrollment before production. [Supabase Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security).
-
-## Conflict handling and recovery
-
-* Network failure: keep the immutable local command and retry it; show pending age and last sync result.
-* Same command ID and byte-equivalent normalized content: accept the existing server row and write a local acknowledgement.
-* Same command ID with changed batch contents: stop automatic retries for that command and require owner reconciliation; never update or discard either record.
-* Known device/lease denial: keep the local batch, clear the cached online authorization, and require a manager to resolve device or lease state before resubmission.
-* Local storage failure: report capture failure and do not label the order pending or attempt a cloud write.
-* Server projections: rebuild from committed command batches. Reconcile projection gaps without changing source events.
-
-The prototype exposes pending orders and a manual retry. Production observability still needs device health, last successful sync, pending count/age, command-level failure codes, backup/export status, and a guided manual recovery and reconciliation workflow. No financial recovery path may use last-write-wins or delete a pending source batch.
-
-## Cost and operational notes
-
-RxDB core and the Dexie adapter are open-source options for this POC; premium RxDB storage is not required. Supabase’s published pricing lists a Free plan at $0 and a Pro plan at $25/month, with additional project compute charged separately; verify current compute and backup details before a production budget. The Free plan is suitable for a short prototype but does not provide the operational backup/retention story required for launch. Pro advertises daily backups with seven days of retention; this is operational recovery, not the user-requested historical schedule. Continue the EVL-111 requirement for manual, owner-accessible reports/exports and define retention and tested restoration before pilot. [Supabase pricing](https://supabase.com/pricing), [Supabase backups](https://supabase.com/docs/guides/platform/backups).
-
-## Consequences and follow-up
-
-This POC proves browser persistence and a real Postgres acknowledgement boundary; it does not yet provide production cashier UI, payment processing, full menu projections, manager reconciliation, remote backup automation, secure device enrollment, or complete role permissions. EVL-116 owns technical setup; EVL-118 owns authorization; EVL-126 owns full RxDB/domain integration; EVL-127 owns recovery and backups. The schema and thin demo are intentionally isolated until those issues are reviewed.
+1. **Where does pull live?** Recommendation: a new EVL-126 [E], "Recibir las operaciones de otros dispositivos", so that M1 holds the whole sync.
+2. **Two devices editing the same account.** Recommendation: a version check on the whole account now (§5), and line-level events only if conflicts turn out to be frequent. In a café, one waiter usually owns a table.
+3. **Folio letters per device** (§7). Recommendation: yes. The alternative, a folio assigned by the server, doesn't exist offline, and the ticket needs one.
+4. **Conflict detection in M1.** Recommendation: yes. Pull makes conflicts real, so EVL-157 [A] has to ship with it. The resolution screen can stay in M3; until then, Admin sees the "requiere revisión" list.
+5. **Outage behaviour** (§9). Recommendation: accept it and ask Carlos how often the internet fails and whether a phone hotspot is an option.
