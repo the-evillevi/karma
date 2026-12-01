@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import type { ModifierGroup, ModifierOption } from "../../domain/catalog.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { useMenu } from "../context.tsx";
+import { VisibilityToggle } from "./MenuToggles.tsx";
 import { requirement } from "../station/ModifierDialog.tsx";
 import { addOptionButtonId, editOptionButtonId } from "./OptionDialogs.tsx";
 
@@ -84,16 +85,12 @@ export function ModifierGroupsView({
                   >
                     Editar
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11"
-                    aria-label={`${hidden ? "Mostrar" : "Ocultar"} ${option.name}`}
+                  <VisibilityToggle
+                    label={option.name}
+                    hidden={hidden}
                     disabled={pending}
-                    onClick={() => onToggle(group, option)}
-                  >
-                    {hidden ? "Mostrar" : "Ocultar"}
-                  </Button>
+                    onToggle={() => onToggle(group, option)}
+                  />
                 </div>
               </li>
             );
