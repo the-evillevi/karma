@@ -202,7 +202,7 @@ export function Station() {
       closeSale(current, meta, input, menu.taxRateBps),
     );
     setCharging(null);
-    clearSavedDraft(captured);
+    clearSavedDraft(captured.orderId === input.orderId ? captured : null);
     setTicket(after.orders[input.orderId]);
   }
 
