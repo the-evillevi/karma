@@ -338,9 +338,17 @@ describe("EVL-119 [B] Productos creados sobre el menú base", () => {
   });
 
   it("suggests the next number only from the 11-digit 52000822 series", () => {
-    let state = create(emptyState(), { ...chai, sku: "5200082299" });
-    state = create(state, { ...chai, sku: "520008229999999" });
-    state = create(state, { ...chai, sku: "52000822300" });
+    let state = create(emptyState(), {
+      ...chai,
+      name: "Chai 10 dígitos",
+      sku: "5200082299",
+    });
+    state = create(state, {
+      ...chai,
+      name: "Chai 15 dígitos",
+      sku: "520008229999999",
+    });
+    state = create(state, { ...chai, name: "Chai Serie", sku: "52000822300" });
     expect(suggestedSku(menuOf(state))).toBe("52000822301");
     const empty: Catalog = { ...catalog, products: [] };
     expect(suggestedSku(empty)).toBe("52000822001");
@@ -358,5 +366,87 @@ describe("EVL-119 [B] Productos creados sobre el menú base", () => {
     );
     expect(forSale(menuOf(hidden)).categories).toEqual(catalog.categories);
     expect(forSale(menuOf(emptyState()))).toEqual(catalog);
+  });
+});
+
+describe("EVL-198 [C] Nombres de producto únicos", () => {
+  const americano = product("52000822146");
+  const attemptCreate = (name: string, state = emptyState()) =>
+    rejectionOf(() =>
+      createProduct(state, at("dup", admin), { ...chai, name }, catalog),
+    );
+  const attemptRename = (
+    productId: string,
+    name: string,
+    state = emptyState(),
+  ) =>
+    rejectionOf(() =>
+      updateProduct(state, at("dup", admin), { productId, name }, catalog),
+    );
+
+  it("[C] No se guarda un producto con un nombre que ya existe", () => {
+    expect(attemptCreate(" latte ")).toBe("duplicate-product-name");
+    expect(attemptRename(americano.id, "Latte")).toBe("duplicate-product-name");
+    expect(menuOf(emptyState()).products).toHaveLength(catalog.products.length);
+  });
+
+  it("ignores case, accents and surrounding spaces when comparing names", () => {
+    expect(attemptCreate("LATTÉ")).toBe("duplicate-product-name");
+    expect(attemptCreate("  crepa hawaiana")).toBe("duplicate-product-name");
+    const withChai = create(emptyState(), chai);
+    expect(attemptRename(americano.id, "chai súcio", withChai)).toBe(
+      "duplicate-product-name",
+    );
+  });
+
+  it("counts hidden products as taken names", () => {
+    const hidden = edit(
+      emptyState(),
+      { productId: crepa.id, active: false },
+      "hide",
+    );
+    expect(attemptCreate("Crepa Hawaiana", hidden)).toBe(
+      "duplicate-product-name",
+    );
+  });
+
+  it("lets a product keep its own name or change only its case", () => {
+    expect(attemptRename(americano.id, "Americano")).toBe("not rejected");
+    expect(attemptRename(americano.id, "  americano ")).toBe("not rejected");
+    expect(attemptCreate("Latte Helado")).toBe("not rejected");
+  });
+
+  it("lets a product created before the rule keep its repeated name but not take another one", () => {
+    const legacyTwin = applyBatch(emptyState(), {
+      ...at("legacy", admin),
+      events: [
+        {
+          type: "product-created",
+          product: {
+            id: "52000822300",
+            sku: "52000822300",
+            name: "Latte",
+            categoryId: "bebidas",
+            priceCents: 6500,
+            available: true,
+            active: true,
+            modifierGroupIds: [],
+          },
+        },
+      ],
+    });
+    expect(
+      rejectionOf(() =>
+        updateProduct(
+          legacyTwin,
+          at("move", admin),
+          { productId: "52000822300", name: "Latte", categoryId: "salado" },
+          catalog,
+        ),
+      ),
+    ).toBe("not rejected");
+    expect(attemptRename("52000822300", "Americano", legacyTwin)).toBe(
+      "duplicate-product-name",
+    );
   });
 });
