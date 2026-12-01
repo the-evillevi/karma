@@ -1,5 +1,4 @@
 import { Minus, Plus } from "lucide-react";
-import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { can } from "../../domain/access.ts";
@@ -13,6 +12,7 @@ import { useCommand, usePosState, useSession } from "../context.tsx";
 import { useDraft } from "../draft.ts";
 import { errorMessage } from "../errors.ts";
 import { navigate } from "../router.ts";
+import { useToast } from "../toast.tsx";
 import { itemCountLabel } from "../station/OrderPanel.tsx";
 
 export function Accounts() {
@@ -20,14 +20,14 @@ export function Accounts() {
   const run = useCommand();
   const { user } = useSession();
   const [draft, setDraft] = useDraft();
-  const [failure, setFailure] = useState("");
+  const toast = useToast();
   const orders = openOrders(state);
   const mayConfigure = user ? can(user.role, "configure-tables") : false;
 
   function open(orderId: string) {
     const order = state.orders[orderId];
     if (draft.lines.length > 0 && draft.orderId !== orderId) {
-      setFailure(
+      toast.error(
         "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.",
       );
       return;
@@ -42,11 +42,10 @@ export function Accounts() {
   }
 
   async function setTables(count: number) {
-    setFailure("");
     try {
       await run((current, meta) => configureTables(current, meta, { count }));
     } catch (error) {
-      setFailure(errorMessage(error));
+      toast.error(errorMessage(error));
     }
   }
 
@@ -83,10 +82,6 @@ export function Accounts() {
           </div>
         )}
       </div>
-
-      <p role="alert" className="min-h-5 text-sm font-medium">
-        {failure}
-      </p>
 
       {orders.length === 0 ? (
         <div className="flex flex-col items-center gap-1 py-16 text-center">

@@ -46,8 +46,10 @@ The values below are read from `src/PosApp.jsx`, `src/ComandaApp.jsx`, `src/styl
 | `--warning-border` | `#8a6414` | Boundary of warning surfaces, which are too light to stand out on paper by themselves |
 | `--danger` | `#b3261e` | Red surface for a state that is late or failed (comanda "vencida"); paper text on it is 6.2:1 |
 | `--danger-foreground` | `#faf9f5` | Text on danger surfaces |
+| `--success` | `#2f6b3a` | Green surface for a positive notice (toast "Cuenta guardada"); paper text on it is 6.07:1 |
+| `--success-foreground` | `#faf9f5` | Text on success surfaces |
 
-Do not add new palette colors during the token migration without recording the reason and checking them against the warm neutral base. `--warning` and `--danger` were added for EVL-124 [G]: Carlos asked for comandas to turn yellow and then red against their target times, and no existing color reads as either. They always come with an icon and a text label, never color alone. The prototype does not define a complete dark theme. The Comanda page has a charcoal outer canvas, but its content cards remain light; that is not evidence for a dark POS mode. Treat a full dark theme as out of scope until it is designed and reviewed.
+Do not add new palette colors during the token migration without recording the reason and checking them against the warm neutral base. `--warning` and `--danger` were added for EVL-124 [G]: Carlos asked for comandas to turn yellow and then red against their target times, and no existing color reads as either. `--success` was added for EVL-194 [A]: notices are green when something went right and red (`--danger`) when it failed, and no existing color reads as green. They always come with an icon and a text label, never color alone. The prototype does not define a complete dark theme. The Comanda page has a charcoal outer canvas, but its content cards remain light; that is not evidence for a dark POS mode. Treat a full dark theme as out of scope until it is designed and reviewed.
 
 ### Contrast behavior
 
@@ -119,7 +121,7 @@ Build shared components with shadcn/ui primitives and Karma tokens. Components m
 | Dialog | Title, concise consequence, optional fields/reason, cancel, confirm | Focus enters the dialog and returns to the invoking control. Escape cancels when safe. Destructive actions require a reason where required by the current workflow and use explicit action labels. |
 | Alert / banner | Inline or sticky status with icon/label and explanatory text | Offline banner remains visible until state changes. Do not communicate an exception by color alone. Reserve alerts for persistent or blocking conditions. |
 | Badge | Short text label with neutral, pending, success, or conflict role | Always show a text label; pair color with icon or shape. Ensure contrast against its actual surface. |
-| Toast / feedback | Short result sentence, optional action for reversible recovery | Existing prototype toasts disappear after 4.2 seconds. Keep transient feedback brief, announce it politely to assistive tech, and do not use it as the only record of payment, conflict, or destructive outcome. |
+| Toast / feedback | `src/components/ui/toast.tsx` (Radix Toast), raised through `useToast()` as `toast.success(…)` or `toast.error(…)`. Success is `--success` with a check icon; error is `--danger` with an alert icon. One toast at a time in a single "Avisos" region; a new one replaces the current one | Success announces politely (`role="status"`) and disappears after 4.2 seconds. Error announces as an alert (`role="alert"`) and stays 8 seconds or until closed with its 44×44 px "Cerrar aviso" button. Every notice in a main screen uses it; validation inside a dialog or form stays inline next to its fields. Keep the sentence short, and do not use it as the only record of payment, conflict, or destructive outcome. |
 
 ## POS data density and task flows
 

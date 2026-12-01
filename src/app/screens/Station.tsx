@@ -24,6 +24,7 @@ import { sendComanda } from "../../domain/comanda.ts";
 import { saveOrder } from "../../domain/commands.ts";
 import type { Order } from "../../domain/journal.ts";
 import { forSale } from "../../domain/menu.ts";
+import { headerLabel } from "../../domain/order-header.ts";
 import { editLine } from "../../domain/modifiers.ts";
 import { formatMXN } from "../../domain/money.ts";
 import {
@@ -76,14 +77,13 @@ export function Station() {
   const state = usePosState();
   const menu = useMenu();
   const run = useCommand();
-  const notify = useToast();
+  const toast = useToast();
   const { user } = useSession();
   const [draft, setDraft] = useDraft();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [charging, setCharging] = useState<string | null>(null);
   const [ticket, setTicket] = useState<Order | null>(null);
-  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const chargingOrder = charging ? state.orders[charging] : undefined;
@@ -96,7 +96,6 @@ export function Station() {
 
   function setLines(next: OrderLine[]) {
     if (busyRef.current) return;
-    setFailure("");
     setDraft({ ...draft, lines: next });
   }
 
@@ -122,7 +121,7 @@ export function Station() {
           : editLine(lines, editing.line.lineId, { modifiers, note }),
       );
     } catch (error) {
-      setFailure(errorMessage(error));
+      toast.error(errorMessage(error));
     }
     setEditing(null);
   }
@@ -159,11 +158,10 @@ export function Station() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    setFailure("");
     try {
       await action();
     } catch (error) {
-      setFailure(errorMessage(error));
+      toast.error(errorMessage(error));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -175,7 +173,7 @@ export function Station() {
       const { order, savedDraft } = await save();
       clearSavedDraft(savedDraft);
       setSheetOpen(false);
-      notify(`Cuenta ${order.folio} guardada`);
+      toast.success(`Cuenta guardada · ${headerLabel(order.header)}`);
     });
 
   const sendToKitchen = () =>
@@ -186,7 +184,7 @@ export function Station() {
       );
       clearSavedDraft(savedDraft);
       setSheetOpen(false);
-      notify(`Comanda de ${order.folio} enviada a cocina`);
+      toast.success(`Comanda de ${order.folio} enviada a cocina`);
     });
 
   const startCharge = () =>
@@ -209,9 +207,6 @@ export function Station() {
   const empty = lines.length === 0;
   const actions = (
     <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
-      <p role="alert" className="min-h-5 text-sm font-medium">
-        {failure}
-      </p>
       <div className="grid grid-cols-2 gap-2">
         <Button
           variant="outline"
@@ -238,10 +233,7 @@ export function Station() {
           variant="ghost"
           size="sm"
           disabled={busy}
-          onClick={() => {
-            setFailure("");
-            setDraft(EMPTY_DRAFT);
-          }}
+          onClick={() => setDraft(EMPTY_DRAFT)}
         >
           {draft.orderId !== null
             ? "Dejar de editar la cuenta"
@@ -264,7 +256,6 @@ export function Station() {
           tables={tableNumbers(state)}
           onChange={(header) => {
             if (busyRef.current) return;
-            setFailure("");
             setDraft({ ...draft, header });
           }}
         />

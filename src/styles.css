@@ -28,6 +28,8 @@
   --warning-border: #8a6414;
   --danger: #b3261e;
   --danger-foreground: #faf9f5;
+  --success: #2f6b3a;
+  --success-foreground: #faf9f5;
   --radius: 12px;
   --radius-sm: 6px;
   --radius-control: 8px;
@@ -70,6 +72,8 @@
   --color-warning-border: var(--warning-border);
   --color-danger: var(--danger);
   --color-danger-foreground: var(--danger-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --radius-xs: calc(var(--radius-sm) - 2px);
   --radius-md: var(--radius-control);
   --radius-lg: var(--radius-button);

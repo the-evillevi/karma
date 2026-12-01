@@ -1,40 +1,66 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import {
+  Toast,
+  ToastClose,
+  ToastDescription,
+  ToastProvider as ToastRegion,
+  ToastViewport,
+} from "@/components/ui/toast";
+import type { ToastVariant } from "@/components/ui/toast";
 
-const ToastContext = createContext<(message: string) => void>(() => {});
+type Notice = { id: number; variant: ToastVariant; message: string };
+
+export type Notify = {
+  success: (message: string) => void;
+  error: (message: string) => void;
+};
+
+const DURATIONS: Record<ToastVariant, number> = {
+  success: 4200,
+  error: 8000,
+};
+
+const ignore = () => {};
+const ToastContext = createContext<Notify>({ success: ignore, error: ignore });
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  const notify = useCallback((next: string) => {
-    clearTimeout(timer.current);
-    setMessage(next);
-    timer.current = setTimeout(() => setMessage(""), 4200);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const nextId = useRef(0);
+  const notify = useMemo<Notify>(() => {
+    const show = (variant: ToastVariant) => (message: string) => {
+      nextId.current += 1;
+      setNotice({ id: nextId.current, variant, message });
+    };
+    return { success: show("success"), error: show("error") };
   }, []);
+
   return (
     <ToastContext.Provider value={notify}>
-      {children}
-      <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4 lg:bottom-6"
-      >
-        {message !== "" && (
-          <p className="rounded-[var(--radius-card)] bg-foreground px-4 py-3 text-sm text-background shadow-lg">
-            {message}
-          </p>
+      <ToastRegion label="Avisos" swipeDirection="right">
+        {children}
+        {notice && (
+          <Toast
+            key={notice.id}
+            variant={notice.variant}
+            duration={DURATIONS[notice.variant]}
+            onOpenChange={(open) => {
+              if (!open)
+                setNotice((current) =>
+                  current?.id === notice.id ? null : current,
+                );
+            }}
+          >
+            <ToastDescription>{notice.message}</ToastDescription>
+            <ToastClose aria-label="Cerrar aviso" />
+          </Toast>
         )}
-      </div>
+        <ToastViewport label="Avisos" />
+      </ToastRegion>
     </ToastContext.Provider>
   );
 }
 
-export function useToast(): (message: string) => void {
+export function useToast(): Notify {
   return useContext(ToastContext);
 }
