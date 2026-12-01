@@ -16,7 +16,7 @@ function ToastViewport({
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-[calc(var(--app-header-height)+0.5rem)] z-[60] mx-auto my-0 flex w-full max-w-[30rem] list-none flex-col items-center gap-2 px-4 outline-none lg:top-auto lg:bottom-6",
+        "pointer-events-none fixed inset-x-0 top-[calc(var(--app-header-height)+var(--account-bar-offset,0px)+0.5rem)] z-[60] mx-auto my-0 flex w-full max-w-[30rem] list-none flex-col items-center gap-2 px-4 outline-none lg:top-auto lg:bottom-6",
         className,
       )}
       {...props}
