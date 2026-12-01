@@ -204,4 +204,35 @@ describe("EVL-124 [G] Tiempo objetivo en Cocina", () => {
     );
     app.store.close();
   });
+
+  it("turns yellow on the second it reaches half its target and red at the target, not at the next refresh", async () => {
+    const storage = await comandaReadyAt1015();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-15T10:16:20.000-06:00"));
+    goTo("#/cocina");
+    const app = await renderApp(<App />, { as: "barra", storage });
+    expect(
+      card().getByRole("button", { name: /^Lista\s*·\s*1 min$/ }).dataset
+        .urgency,
+    ).toBe("on-time");
+
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    const dueSoon = card().getByRole("button", {
+      name: /^Lista\s*·\s*1 min, por vencer$/,
+    });
+    expect(dueSoon.dataset.urgency).toBe("due-soon");
+    expect(dueSoon.className).toContain("bg-warning");
+
+    act(() => {
+      vi.advanceTimersByTime(90_000);
+    });
+    const overdue = card().getByRole("button", {
+      name: /^Lista\s*·\s*3 min, vencida$/,
+    });
+    expect(overdue.className).toContain("bg-danger");
+    expect(overdue.className).not.toContain("bg-warning");
+    app.store.close();
+  });
 });
