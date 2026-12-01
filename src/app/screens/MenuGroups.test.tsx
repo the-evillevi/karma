@@ -362,6 +362,7 @@ describe("EVL-119 [E] Grupos de modificadores", () => {
     await click(
       groupSection("Sabor").getByRole("button", {
         name: "Ocultar Mermelada de frutos rojos",
+        pressed: false,
       }),
     );
 

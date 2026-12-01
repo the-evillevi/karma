@@ -25,8 +25,15 @@ test("[A] Los cambios del menú sobreviven a una recarga sin red", async ({
   await expect(edit).toBeHidden();
   await expect(latte.getByText("$70.00")).toBeVisible();
   const croissant = page.getByRole("listitem", { name: "Croissant Dulce" });
-  await croissant.getByRole("switch", { name: "Disponible" }).click();
-  await expect(croissant.getByText("Agotado")).toBeVisible();
+  await croissant
+    .getByRole("button", { name: "Disponible Croissant Dulce" })
+    .click();
+  await expect(
+    croissant.getByRole("button", {
+      name: "Agotado Croissant Dulce",
+      pressed: true,
+    }),
+  ).toBeVisible();
 
   await context.setOffline(true);
   await page.reload();

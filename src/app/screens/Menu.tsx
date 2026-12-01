@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { can } from "../../domain/access.ts";
 import type {
   Category,
@@ -45,6 +44,7 @@ import {
 } from "../menu/ProductDialogs.tsx";
 import { NewGroupDialog } from "../menu/GroupDialogs.tsx";
 import { ModifierGroupsView } from "../menu/ModifierGroupsView.tsx";
+import { AvailabilityToggle, VisibilityToggle } from "../menu/MenuToggles.tsx";
 import { MoveButtons, refocusMove } from "../menu/MoveButtons.tsx";
 import { EditOptionDialog, NewOptionDialog } from "../menu/OptionDialogs.tsx";
 import { normalize } from "../station/ProductGrid.tsx";
@@ -362,16 +362,12 @@ export function Menu() {
                             >
                               Renombrar
                             </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="min-h-11"
-                              aria-label={`${hidden ? "Mostrar" : "Ocultar"} categoría ${category.name}`}
+                            <VisibilityToggle
+                              label={`categoría ${category.name}`}
+                              hidden={hidden}
                               disabled={pending}
-                              onClick={() => toggleCategory(category)}
-                            >
-                              {hidden ? "Mostrar" : "Ocultar"}
-                            </Button>
+                              onToggle={() => toggleCategory(category)}
+                            />
                             <MoveButtons
                               idPrefix={`mover-categoria-${category.id}`}
                               label={`categoría ${category.name}`}
@@ -443,16 +439,12 @@ export function Menu() {
                                     </Button>
                                   )}
                                   {mayEditMenu && (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      className="min-h-11"
-                                      aria-label={`${product.active ? "Ocultar" : "Mostrar"} ${product.name}`}
+                                    <VisibilityToggle
+                                      label={product.name}
+                                      hidden={!product.active}
                                       disabled={pending}
-                                      onClick={() => toggleVisibility(product)}
-                                    >
-                                      {product.active ? "Ocultar" : "Mostrar"}
-                                    </Button>
+                                      onToggle={() => toggleVisibility(product)}
+                                    />
                                   )}
                                   {mayEditMenu && (
                                     <MoveButtons
@@ -467,16 +459,14 @@ export function Menu() {
                                     />
                                   )}
                                   {mayToggle && (
-                                    <label className="flex min-h-11 min-w-11 items-center justify-center">
-                                      <Switch
-                                        aria-label="Disponible"
-                                        checked={product.available}
-                                        disabled={pending}
-                                        onCheckedChange={(next) =>
-                                          toggle(product, next)
-                                        }
-                                      />
-                                    </label>
+                                    <AvailabilityToggle
+                                      label={product.name}
+                                      available={product.available}
+                                      disabled={pending}
+                                      onChange={(available) =>
+                                        toggle(product, available)
+                                      }
+                                    />
                                   )}
                                 </div>
                               </li>
