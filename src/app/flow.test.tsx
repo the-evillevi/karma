@@ -658,4 +658,39 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
     await addCokes(1);
     expect(loadDraft().lines.map((line) => line.name)).toEqual(["Coca Cola"]);
   });
+
+  it("la orden guardada en otra pestaña tampoco reaparece al volver a Venta", async () => {
+    window.localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        orderId: null,
+        baseVersion: null,
+        header: mostrador,
+        lines: linesOf([brownie]),
+      }),
+    );
+    await renderApp(<App />, { as: "barra" });
+    expect(panel().getByText("Brownie")).toBeDefined();
+    goTo("#/cocina");
+
+    act(() => {
+      const emptied = JSON.stringify({
+        orderId: null,
+        baseVersion: null,
+        header: mostrador,
+        lines: [],
+      });
+      window.localStorage.setItem(DRAFT_KEY, emptied);
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: DRAFT_KEY,
+          newValue: emptied,
+          storageArea: window.localStorage,
+        }),
+      );
+    });
+    goTo("#/");
+
+    expectNewEmptyOrder();
+  });
 });
