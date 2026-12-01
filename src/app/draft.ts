@@ -72,6 +72,14 @@ export function resetDraftCache(): void {
   cached = null;
 }
 
+function followDraftWrittenByAnotherTab(event: StorageEvent): void {
+  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  cached = null;
+  for (const listener of listeners) listener();
+}
+
+window.addEventListener("storage", followDraftWrittenByAnotherTab);
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
