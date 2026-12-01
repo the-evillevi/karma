@@ -20,6 +20,17 @@ async function typePin(pin: string) {
   }
 }
 
+async function expectPinRejected() {
+  const toast = await within(
+    screen.getByRole("region", { name: "Avisos" }),
+  ).findByRole("alert");
+  expect(toast.textContent).toContain("PIN incorrecto");
+  expect(toast.getAttribute("data-variant")).toBe("error");
+  expect(
+    within(screen.getByRole("main")).getByText("PIN incorrecto"),
+  ).toBeDefined();
+}
+
 beforeEach(() => window.localStorage.clear());
 afterEach(() => goTo(""));
 
@@ -78,9 +89,7 @@ describe("EVL-118 [B] Entrar con PIN", () => {
   it("[B] Un PIN incorrecto no abre sesión", async () => {
     await renderApp(<App />);
     await typePin("9999");
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "PIN incorrecto",
-    );
+    await expectPinRejected();
     expect(screen.queryByRole("heading", { name: "Venta" })).toBeNull();
     await typePin("1111");
     expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
@@ -92,9 +101,8 @@ describe("EVL-118 [B] Entrar con PIN", () => {
     );
     await renderApp(<App />, { users });
     await typePin("3333");
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "PIN incorrecto",
-    );
+    await expectPinRejected();
+    expect(screen.queryByRole("heading", { name: "Venta" })).toBeNull();
   });
 
   it("[B] Se puede entrar sin conexión", async () => {
@@ -138,5 +146,34 @@ describe("EVL-118 [B] Entrar con PIN", () => {
       await Promise.all(["1111", "2222", "3333"].map(pinDigest)),
     );
     expect(await pinDigest("2222")).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("EVL-194 [A] PIN incorrecto también como aviso", () => {
+  it("[A] Un PIN incorrecto también avisa con un toast rojo", async () => {
+    await renderApp(<App />);
+    await typePin("9999");
+
+    const besideKeypad = within(screen.getByRole("main")).getByText(
+      "PIN incorrecto",
+    );
+    expect(besideKeypad.closest('[role="alert"]')).toBeNull();
+    const toast = await within(
+      screen.getByRole("region", { name: "Avisos" }),
+    ).findByRole("alert");
+    expect(toast.textContent).toContain("PIN incorrecto");
+    expect(toast.getAttribute("data-variant")).toBe("error");
+    expect(screen.getAllByRole("alert")).toEqual([toast]);
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("[A] Entrar con el PIN correcto no arrastra el aviso de PIN incorrecto", async () => {
+    await renderApp(<App />);
+    await typePin("9999");
+    const avisos = screen.getByRole("region", { name: "Avisos" });
+    await within(avisos).findByRole("alert");
+    await typePin("1111");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+    expect(within(avisos).queryByRole("alert")).toBeNull();
   });
 });
