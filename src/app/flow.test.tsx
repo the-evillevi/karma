@@ -6,9 +6,18 @@ import { renderApp } from "./testing.tsx";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import { saveOrder } from "../domain/commands.ts";
-import { emptyState } from "../domain/journal.ts";
-import type { CommandBatch } from "../domain/journal.ts";
-import { americano, linesOf, luis, mesa, meta } from "../domain/testing.ts";
+import { applyBatch, emptyState } from "../domain/journal.ts";
+import type { CommandBatch, PosState } from "../domain/journal.ts";
+import {
+  americano,
+  brownie,
+  latte,
+  linesOf,
+  luis,
+  mesa,
+  meta,
+  mostrador,
+} from "../domain/testing.ts";
 import { loadDraft } from "./draft.ts";
 
 function goTo(hash: string) {
@@ -520,5 +529,133 @@ describe("EVL-130 [B] Ventas de hoy en pantalla", () => {
           .nextElementSibling as HTMLElement
       ).textContent,
     ).toContain("Vendido$0.00");
+  });
+});
+
+describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
+  const DRAFT_KEY = "karma.draft.v3";
+
+  async function addWithModifiers(name: string, price: string) {
+    await click(button(new RegExp(`^${name}\\s*\\$`)));
+    await click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: `Agregar · ${price}`,
+      }),
+    );
+  }
+
+  function expectNewEmptyOrder() {
+    expect(
+      panel().getByRole("heading", { name: "Orden actual" }),
+    ).toBeDefined();
+    expect(panel().getByText("Sin productos")).toBeDefined();
+    expect(total()).toBe("$0.00");
+    expect(loadDraft()).toMatchObject({
+      orderId: null,
+      baseVersion: null,
+      lines: [],
+    });
+  }
+
+  it("[A] Una cuenta nueva empieza vacía después de guardar otra", async () => {
+    const { store } = await renderApp(<App />, { as: "barra" });
+    await addWithModifiers("Latte", "$65.00");
+    await chooseTable(3);
+    await click(button("Guardar cuenta"));
+    await screen.findByText("Cuenta A-0001 guardada");
+
+    expectNewEmptyOrder();
+    const [mesa3] = Object.values(store.getState().orders);
+    expect(mesa3.header.table).toBe(3);
+    expect(mesa3.lines.map((line) => line.name)).toEqual(["Latte"]);
+  });
+
+  it("[A] Una cuenta nueva empieza vacía después de cobrar otra", async () => {
+    const { store } = await renderApp(<App />, { as: "barra" });
+    await addWithModifiers("Americano", "$50.00");
+    await chooseTable(3);
+    await click(button("Cobrar · $50.00"));
+    const checkout = within(await screen.findByRole("dialog"));
+    await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+    await click(checkout.getByRole("button", { name: "Registrar pago" }));
+    await screen.findByRole("article", { name: "Ticket A-0001" });
+    await click(button("Listo"));
+
+    expectNewEmptyOrder();
+    expect(Object.values(store.getState().orders)[0].status).toBe("paid");
+  });
+
+  it("[A] Una cuenta nueva empieza vacía después de reabrir otra", async () => {
+    const seeds = [1, 2, 3, 4].reduce<{
+      state: PosState;
+      batches: CommandBatch[];
+    }>(
+      ({ state, batches }, index) => {
+        const batch = saveOrder(state, meta(`seed-${index}`, luis), {
+          orderId: `o${index}`,
+          header: mesa(index === 4 ? 3 : index + 4),
+          lines: linesOf([index === 4 ? latte : americano]),
+        });
+        return {
+          state: applyBatch(state, batch),
+          batches: [...batches, batch],
+        };
+      },
+      { state: emptyState(), batches: [] },
+    );
+    const { store } = await renderApp(<App />, {
+      as: "barra",
+      storage: createMemoryStorage(seeds.batches),
+    });
+    const before = store.getState().orders.o4;
+    expect(before.folio).toBe("A-0004");
+
+    goTo("#/cuentas");
+    await click(
+      within(screen.getByRole("listitem", { name: "Cuenta A-0004" })).getByRole(
+        "button",
+        { name: "Abrir" },
+      ),
+    );
+    await screen.findByRole("heading", { name: "Cuenta A-0004" });
+    await click(button("Dejar de editar la cuenta"));
+
+    expectNewEmptyOrder();
+    expect(store.getState().orders.o4).toEqual(before);
+  });
+
+  it("una cuenta guardada en otra pestaña no deja sus productos en la orden de esta", async () => {
+    window.localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        orderId: null,
+        baseVersion: null,
+        header: mostrador,
+        lines: linesOf([brownie]),
+      }),
+    );
+    await renderApp(<App />, { as: "barra" });
+    expect(panel().getByText("Brownie")).toBeDefined();
+
+    act(() => {
+      const emptied = JSON.stringify({
+        orderId: null,
+        baseVersion: null,
+        header: mostrador,
+        lines: [],
+      });
+      window.localStorage.setItem(DRAFT_KEY, emptied);
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: DRAFT_KEY,
+          newValue: emptied,
+          storageArea: window.localStorage,
+        }),
+      );
+    });
+
+    expectNewEmptyOrder();
+    await addCokes(1);
+    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Coca Cola"]);
   });
 });
