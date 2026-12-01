@@ -728,3 +728,104 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
     expect(window.localStorage.getItem(DRAFT_KEY)).toBe(otherTab);
   });
 });
+
+describe("EVL-194 [B] La cuenta en edición siempre visible", () => {
+  function accountBar() {
+    return within(screen.getByRole("region", { name: "Cuenta en edición" }));
+  }
+
+  async function mesa3IsA0004() {
+    const seeds = [1, 2, 3, 4].reduce<{
+      state: PosState;
+      batches: CommandBatch[];
+    }>(
+      ({ state, batches }, index) => {
+        const batch = saveOrder(state, meta(`seed-${index}`, luis), {
+          orderId: `o${index}`,
+          header: index === 4 ? mesa(3) : mostrador,
+          lines: linesOf([index === 4 ? latte : americano]),
+        });
+        return {
+          state: applyBatch(state, batch),
+          batches: [...batches, batch],
+        };
+      },
+      { state: emptyState(), batches: [] },
+    );
+    const app = await renderApp(<App />, {
+      as: "barra",
+      storage: createMemoryStorage(seeds.batches),
+    });
+    expect(app.store.getState().orders.o4.folio).toBe("A-0004");
+    return app;
+  }
+
+  async function reopenA0004() {
+    goTo("#/cuentas");
+    await click(
+      within(screen.getByRole("listitem", { name: "Cuenta A-0004" })).getByRole(
+        "button",
+        { name: "Abrir" },
+      ),
+    );
+    await screen.findByRole("heading", { name: "Cuenta A-0004" });
+  }
+
+  it("[B] El teléfono muestra la cuenta en edición", async () => {
+    await mesa3IsA0004();
+    await reopenA0004();
+
+    expect(accountBar().getByText("Mesa 3 · A-0004")).toBeDefined();
+    await click(button(/^Coca Cola/));
+    expect(accountBar().getByText("Mesa 3 · A-0004")).toBeDefined();
+  });
+
+  it("[B] Una cuenta nueva se distingue de una guardada", async () => {
+    await renderApp(<App />, { as: "barra" });
+
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    expect(accountBar().queryByRole("button", { name: "Nueva cuenta" })).toBe(
+      null,
+    );
+    await click(button(/^Coca Cola/));
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+  });
+
+  it("[B] Empezar una cuenta nueva es explícito", async () => {
+    const { store } = await mesa3IsA0004();
+    const before = store.getState().orders.o4;
+    await reopenA0004();
+
+    await click(accountBar().getByRole("button", { name: "Nueva cuenta" }));
+
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    expect(accountBar().queryByText(/A-0004/)).toBeNull();
+    expect(panel().getByText("Sin productos")).toBeDefined();
+    expect(total()).toBe("$0.00");
+    expect(loadDraft()).toMatchObject({ orderId: null, lines: [] });
+    expect(store.getState().orders.o4).toEqual(before);
+  });
+
+  it("[B] Después de guardar, la estación queda en una cuenta nueva", async () => {
+    const { store } = await renderApp(<App />, { as: "barra" });
+    await click(button(/^Latte(?! Honey)/));
+    await click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Agregar · $65.00",
+      }),
+    );
+    await chooseTable(3);
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    await click(button("Guardar cuenta"));
+    await screen.findByText("Cuenta guardada · Mesa 3");
+
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    expect(panel().getByText("Sin productos")).toBeDefined();
+    await click(button(/^Coca Cola/));
+    expect(accountBar().getByText("Cuenta nueva")).toBeDefined();
+    expect(loadDraft()).toMatchObject({ orderId: null });
+    const [mesa3] = Object.values(store.getState().orders);
+    expect(mesa3.header.table).toBe(3);
+    expect(mesa3.lines.map((line) => line.name)).toEqual(["Latte"]);
+  });
+});
