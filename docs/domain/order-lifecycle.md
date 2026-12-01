@@ -32,7 +32,7 @@ erDiagram
 
 Every event has `eventId`, `commandId`, aggregate ID, type, schema version, actor/user ID, device ID, and an ISO timestamp. Events are immutable. A command has one stable ID across retries and contains one or more ordered events with identical command metadata. Persist the complete immutable command-batch document, including its receipt identity and all events, as one document and the idempotent commit point. A retry of that command with the identical complete batch is a no-op; a changed batch, mixed metadata, partial overlap, or ID reuse is a conflict. Read models and projections are derived from committed command-batch documents and can be rebuilt by replay; this contract does not assume atomic writes across multiple collections.
 
-The pilot has one branch, one MXN currency, and one active cash-register writer. Other devices may send preparation events or read; only the active cash-register writer may mutate order lines, discounts, payments, and cash close. This is an access/coordination constraint for the later offline synchronization implementation, not a distributed lock implemented by this foundation issue.
+The pilot has one branch and one MXN currency. Several devices capture and charge at the same time; there is no single writer. Every device replays the same batches in the server's order, and an order event decided against an older version of its order is kept for review instead of applied (ADR-001 §4–§5).
 
 ## Independent order lifecycles
 
@@ -66,7 +66,7 @@ Account/table moves and merging are not included in the pilot until confirmed. M
 
 | Entity | Required captured facts |
 | --- | --- |
-| Branch / cash register | Stable IDs, branch currency (`MXN`), active writer device, register open/close events and accountable user |
+| Branch / cash register | Stable IDs, branch currency (`MXN`), enrolled devices and their folio letters, register open/close events and accountable user |
 | User / role | Stable ID, active state, role, actor identity on every protected event |
 | Menu | Category/product/modifier IDs; current labels/prices are mutable catalog data, separate from order snapshots |
 | Table / order | Optional configurable table reference, order type, contact snapshot; delivery requires name, phone, address; pickup requires name and phone |
