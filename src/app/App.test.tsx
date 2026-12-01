@@ -166,4 +166,14 @@ describe("EVL-194 [A] PIN incorrecto también como aviso", () => {
     expect(screen.getAllByRole("alert")).toEqual([toast]);
     expect(screen.queryByRole("navigation")).toBeNull();
   });
+
+  it("[A] Entrar con el PIN correcto no arrastra el aviso de PIN incorrecto", async () => {
+    await renderApp(<App />);
+    await typePin("9999");
+    const avisos = screen.getByRole("region", { name: "Avisos" });
+    await within(avisos).findByRole("alert");
+    await typePin("1111");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+    expect(within(avisos).queryByRole("alert")).toBeNull();
+  });
 });
