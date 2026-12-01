@@ -41,8 +41,13 @@ The values below are read from `src/PosApp.jsx`, `src/ComandaApp.jsx`, `src/styl
 | `--radius` | `12px` | Base shadcn radius; component-specific aliases below |
 | `--accent` | `#f6e5df` | Muted clay selection and pending-state surface |
 | `--placeholder` | `#a8a69c` | Existing placeholder text only; do not use for required information |
+| `--warning` | `#f2c14e` | Amber surface for a state that is about to be late (comanda "por vencer"); charcoal text on it is 10.98:1 |
+| `--warning-foreground` | `#141413` | Text on warning surfaces |
+| `--warning-border` | `#8a6414` | Boundary of warning surfaces, which are too light to stand out on paper by themselves |
+| `--danger` | `#b3261e` | Red surface for a state that is late or failed (comanda "vencida"); paper text on it is 6.2:1 |
+| `--danger-foreground` | `#faf9f5` | Text on danger surfaces |
 
-Do not add new palette colors during the token migration without recording the reason and checking them against the warm neutral base. The prototype does not define a complete dark theme. The Comanda page has a charcoal outer canvas, but its content cards remain light; that is not evidence for a dark POS mode. Treat a full dark theme as out of scope until it is designed and reviewed.
+Do not add new palette colors during the token migration without recording the reason and checking them against the warm neutral base. `--warning` and `--danger` were added for EVL-124 [G]: Carlos asked for comandas to turn yellow and then red against their target times, and no existing color reads as either. They always come with an icon and a text label, never color alone. The prototype does not define a complete dark theme. The Comanda page has a charcoal outer canvas, but its content cards remain light; that is not evidence for a dark POS mode. Treat a full dark theme as out of scope until it is designed and reviewed.
 
 ### Contrast behavior
 

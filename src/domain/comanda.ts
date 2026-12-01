@@ -186,3 +186,23 @@ export function durationLabel(minutes: number): string {
   const remainder = minutes % 60;
   return remainder === 0 ? `${hours} h` : `${hours} h ${remainder} min`;
 }
+
+export type Urgency = "on-time" | "due-soon" | "overdue";
+
+const MINUTE = 60_000;
+
+export const STATUS_TARGETS: Partial<Record<PreparationStatus, number>> = {
+  queued: 5 * MINUTE,
+  preparing: 15 * MINUTE,
+  ready: 3 * MINUTE,
+};
+
+export function urgency(comanda: Comanda, now: string): Urgency {
+  const target = STATUS_TARGETS[comanda.status];
+  if (target === undefined) return "on-time";
+  const starts = stepStarts(comanda);
+  const elapsed = Date.parse(now) - Date.parse(starts[starts.length - 1]);
+  if (elapsed >= target) return "overdue";
+  if (elapsed * 2 >= target) return "due-soon";
+  return "on-time";
+}

@@ -16,6 +16,8 @@ const badgeVariants = cva(
         pending: "bg-accent text-accent-foreground",
         success: "bg-primary text-primary-foreground",
         conflict: "bg-destructive text-destructive-foreground",
+        warning: "border-warning-border bg-warning text-warning-foreground",
+        danger: "bg-danger text-danger-foreground",
         outline:
           "border-primary text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",

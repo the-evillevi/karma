@@ -6,6 +6,7 @@ import {
   sendComanda,
   timeInStatus,
   totalMinutes,
+  urgency,
 } from "./comanda.ts";
 import { saveOrder } from "./commands.ts";
 import { applyBatch, emptyState } from "./journal.ts";
@@ -129,5 +130,59 @@ describe("EVL-124 [F] Cronómetro de la comanda", () => {
     expect(
       [0, 1, 59, 60, 65, 125].map((minutes) => durationLabel(minutes)),
     ).toEqual(["<1 min", "1 min", "59 min", "1 h", "1 h 5 min", "2 h 5 min"]);
+  });
+});
+
+describe("EVL-124 [G] Tiempo objetivo por estado", () => {
+  it("[G] La pastilla avisa en amarillo a la mitad del tiempo objetivo", () => {
+    const comanda = sentAt("10:05").comandas["c-1"];
+    expect(urgency(comanda, at("10:07:20"))).toBe("on-time");
+    expect(urgency(comanda, at("10:07:30"))).toBe("due-soon");
+  });
+
+  it("[G] La pastilla se pone roja al cumplirse el tiempo objetivo", () => {
+    const comanda = advanced(sentAt("10:05"), "preparing", "10:10").comandas[
+      "c-1"
+    ];
+    expect(urgency(comanda, at("10:17:29"))).toBe("on-time");
+    expect(urgency(comanda, at("10:17:30"))).toBe("due-soon");
+    expect(urgency(comanda, at("10:24:59"))).toBe("due-soon");
+    expect(urgency(comanda, at("10:25:00"))).toBe("overdue");
+    expect(urgency(comanda, at("10:40:00"))).toBe("overdue");
+  });
+
+  it("[G] Cada estado tiene su propio objetivo", () => {
+    const preparing = advanced(sentAt("10:05"), "preparing", "10:10");
+    const ready = advanced(preparing, "ready", "10:15");
+    const comanda = ready.comandas["c-1"];
+    expect(urgency(comanda, at("10:16:29"))).toBe("on-time");
+    expect(urgency(comanda, at("10:16:30"))).toBe("due-soon");
+    expect(urgency(comanda, at("10:18:00"))).toBe("overdue");
+
+    const late = advanced(sentAt("10:05"), "preparing", "10:10");
+    expect(urgency(late.comandas["c-1"], at("10:26:00"))).toBe("overdue");
+    const nowReady = advanced(late, "ready", "10:26").comandas["c-1"];
+    expect(urgency(nowReady, at("10:26:30"))).toBe("on-time");
+  });
+
+  it("A delivered comanda is never late", () => {
+    let state = sentAt("10:05");
+    state = advanced(state, "preparing", "10:06");
+    state = advanced(state, "ready", "10:30");
+    state = advanced(state, "served", "10:45");
+    expect(urgency(state.comandas["c-1"], at("11:30:00"))).toBe("on-time");
+  });
+
+  it("A clock ahead of the kitchen counts as no time elapsed", () => {
+    const comanda = sentAt("10:05").comandas["c-1"];
+    expect(urgency(comanda, at("09:50:00"))).toBe("on-time");
+  });
+
+  it("A step stamped before the previous one counts from the previous one", () => {
+    const comanda = advanced(sentAt("10:05"), "preparing", "10:01").comandas[
+      "c-1"
+    ];
+    expect(urgency(comanda, at("10:12:29"))).toBe("on-time");
+    expect(urgency(comanda, at("10:12:30"))).toBe("due-soon");
   });
 });

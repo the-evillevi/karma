@@ -18,7 +18,7 @@ export function timeOfDay(iso: string): string {
   return iso.slice(11, 16);
 }
 
-const NOW_REFRESH_MS = 15_000;
+const NOW_REFRESH_MS = 1_000;
 const nowListeners = new Set<() => void>();
 let current: string | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
