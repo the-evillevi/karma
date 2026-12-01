@@ -564,7 +564,7 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
     await addWithModifiers("Latte", "$65.00");
     await chooseTable(3);
     await click(button("Guardar cuenta"));
-    await screen.findByText("Cuenta A-0001 guardada");
+    await screen.findByText("Cuenta guardada · Mesa 3");
 
     expectNewEmptyOrder();
     const [mesa3] = Object.values(store.getState().orders);
