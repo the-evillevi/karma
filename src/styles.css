@@ -32,7 +32,6 @@
   --success-foreground: #faf9f5;
   --radius: 12px;
   --app-header-height: 3.5rem;
-  --account-bar-height: 3.5rem;
   --radius-sm: 6px;
   --radius-control: 8px;
   --radius-button: 9px;
@@ -47,10 +46,6 @@
   --sidebar-accent-foreground: var(--accent-foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-}
-
-:root:has([data-account-bar]) {
-  --account-bar-offset: var(--account-bar-height);
 }
 
 @theme inline {

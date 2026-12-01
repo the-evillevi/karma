@@ -286,8 +286,8 @@ export function Station() {
     <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Venta</h1>
       <AccountBar
+        orderId={draft.orderId}
         account={account}
-        editingSavedAccount={draft.orderId !== null}
         busy={busy}
         onStartNew={startNewAccount}
       />

@@ -1,45 +1,68 @@
-import { FilePlus2, ReceiptText } from "lucide-react";
+import { CircleAlert, FilePlus2, ReceiptText } from "lucide-react";
+import { useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Order } from "../../domain/journal.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 
 type AccountBarProps = {
+  orderId: string | null;
   account: Order | undefined;
-  editingSavedAccount: boolean;
   busy: boolean;
   onStartNew: () => void;
 };
 
-function accountInEditLabel(account: Order | undefined): string {
-  return account
-    ? `${headerLabel(account.header)} · ${account.folio}`
-    : "Cuenta nueva";
+const OFFSET_PROPERTY = "--account-bar-offset";
+
+function accountInEdit(orderId: string | null, account: Order | undefined) {
+  if (orderId === null) return { label: "Cuenta nueva", Icon: FilePlus2 };
+  if (!account) return { label: "Cuenta no encontrada", Icon: CircleAlert };
+  return {
+    label: `${headerLabel(account.header)} · ${account.folio}`,
+    Icon: ReceiptText,
+  };
+}
+
+function useHeightAsToastOffset() {
+  const observer = useRef<ResizeObserver | null>(null);
+  return useCallback((bar: HTMLElement | null) => {
+    const root = document.documentElement.style;
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!bar) {
+      root.removeProperty(OFFSET_PROPERTY);
+      return;
+    }
+    const publish = () =>
+      root.setProperty(OFFSET_PROPERTY, `${bar.offsetHeight}px`);
+    publish();
+    observer.current = new ResizeObserver(publish);
+    observer.current.observe(bar);
+  }, []);
 }
 
 export function AccountBar({
+  orderId,
   account,
-  editingSavedAccount,
   busy,
   onStartNew,
 }: AccountBarProps) {
-  const Icon = account ? ReceiptText : FilePlus2;
+  const measure = useHeightAsToastOffset();
+  const { label, Icon } = accountInEdit(orderId, account);
   return (
     <section
+      ref={measure}
       aria-label="Cuenta en edición"
-      data-account-bar=""
       className={cn(
-        "flex min-h-[var(--account-bar-height)] shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-1.5",
-        account ? "bg-accent text-accent-foreground" : "bg-card",
+        "flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-1.5",
+        orderId !== null ? "bg-accent text-accent-foreground" : "bg-card",
       )}
     >
       <p className="flex min-w-0 items-center gap-2">
         <Icon aria-hidden="true" className="size-4 shrink-0" />
-        <span className="min-w-0 text-sm font-medium break-words">
-          {accountInEditLabel(account)}
-        </span>
+        <span className="min-w-0 text-sm font-medium break-words">{label}</span>
       </p>
-      {editingSavedAccount && (
+      {orderId !== null && (
         <Button
           variant="outline"
           size="sm"
