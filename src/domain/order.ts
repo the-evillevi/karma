@@ -46,11 +46,18 @@ export class OrderError extends Error {
   }
 }
 
-export function lineUnitCents(line: OrderLine): number {
-  return line.modifiers.reduce(
+export function unitCentsWith(
+  basePriceCents: number,
+  modifiers: readonly Pick<LineModifier, "priceDeltaCents">[],
+): number {
+  return modifiers.reduce(
     (total, modifier) => total + modifier.priceDeltaCents,
-    line.unitPriceCents,
+    basePriceCents,
   );
+}
+
+export function lineUnitCents(line: OrderLine): number {
+  return unitCentsWith(line.unitPriceCents, line.modifiers);
 }
 
 export function lineTotalCents(line: OrderLine): number {

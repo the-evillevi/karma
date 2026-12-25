@@ -41,20 +41,22 @@ export function CancelLineDialog({
   returnFocus,
   onClose,
 }: CancelLineDialogProps) {
-  const [opened] = useState(order);
+  const [openedVersion] = useState(order.version);
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState("");
   const { failure, busy, save, clearFailure } = useGuardedSave((after) => {
-    removeCancelledLine(after.orders[opened.orderId], line.lineId, quantity);
+    removeCancelledLine(after.orders[order.orderId], line.lineId, quantity);
     onClose();
   });
-  const unserved = unservedQuantity(usePosState(), opened.orderId, line.lineId);
-  const sent = opened.sentQuantities[line.lineId] ?? 0;
+  const unserved = unservedQuantity(usePosState(), order.orderId, line.lineId);
+  const sent = order.sentQuantities[line.lineId] ?? 0;
   const [draft] = useDraft();
-  const conflict = lineConflict(draft, opened, line.lineId, quantity);
+  const conflict = busy
+    ? null
+    : lineConflict(draft, order, line.lineId, quantity);
   const cancelledCents = lineTotalCents({ ...line, quantity });
   const detail = lineDetail(line);
-  const account = `Cuenta ${opened.folio} · Enviados a cocina: ${sent}`;
+  const account = `Cuenta ${order.folio} · Enviados a cocina: ${sent}`;
   const what = `${quantity} × ${line.name}`;
 
   function chooseQuantity(next: number) {
@@ -65,18 +67,18 @@ export function CancelLineDialog({
   function submit() {
     if (conflict) return;
     const input = {
-      orderId: opened.orderId,
-      expectedVersion: opened.version,
+      orderId: order.orderId,
+      expectedVersion: openedVersion,
       lineId: line.lineId,
       quantity,
       reason,
     };
     void save((state, meta) => {
       requireNoConflict(
-        lineConflict(loadLatestDraft(), opened, line.lineId, quantity),
+        lineConflict(loadLatestDraft(), order, line.lineId, quantity),
       );
       return cancelLine(state, meta, input);
-    }, `${what} cancelado de ${opened.folio}`);
+    }, `${what} cancelado de ${order.folio}`);
   }
 
   return (
@@ -87,7 +89,7 @@ export function CancelLineDialog({
       submitLabel={`Cancelar ${what}`}
       busy={busy}
       failure={conflict ? draftConflictMessage(conflict) : failure}
-      alreadyDone={busy ? undefined : changedInAnotherTab(opened, order)}
+      alreadyDone={busy ? undefined : changedInAnotherTab(openedVersion, order)}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

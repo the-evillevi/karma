@@ -32,45 +32,42 @@ export function CancelAccountDialog({
   onClose,
   onCancelled,
 }: CancelAccountDialogProps) {
-  const [opened] = useState(order);
+  const [openedVersion] = useState(order.version);
   const [reason, setReason] = useState("");
   const { failure, busy, save, clearFailure } = useGuardedSave(() => {
     const latest = loadLatestDraft();
-    if (
-      latest.orderId === opened.orderId &&
-      !hasUnsavedChanges(latest, opened)
-    ) {
+    if (latest.orderId === order.orderId && !hasUnsavedChanges(latest, order)) {
       storeDraft(EMPTY_DRAFT);
     }
     onClose();
     onCancelled?.();
   });
   const [draft] = useDraft();
-  const conflict = accountConflict(draft, opened);
-  const { totalCents } = orderTotals(opened.lines, catalog.taxRateBps);
+  const conflict = busy ? null : accountConflict(draft, order);
+  const { totalCents } = orderTotals(order.lines, catalog.taxRateBps);
 
   function submit() {
     if (conflict) return;
     const input = {
-      orderId: opened.orderId,
-      expectedVersion: opened.version,
+      orderId: order.orderId,
+      expectedVersion: openedVersion,
       reason,
     };
     void save((state, meta) => {
-      requireNoConflict(accountConflict(loadLatestDraft(), opened));
+      requireNoConflict(accountConflict(loadLatestDraft(), order));
       return cancelOrder(state, meta, input);
-    }, `Cuenta ${opened.folio} cancelada`);
+    }, `Cuenta ${order.folio} cancelada`);
   }
 
   return (
     <ReasonDialog
-      title={`Cancelar cuenta ${opened.folio}`}
-      description={`${headerLabel(opened.header)} · ${formatMXN(totalCents)}`}
+      title={`Cancelar cuenta ${order.folio}`}
+      description={`${headerLabel(order.header)} · ${formatMXN(totalCents)}`}
       consequence="La cuenta ya no se podrá cobrar y cocina verá canceladas sus comandas pendientes. No se puede deshacer."
       submitLabel="Cancelar cuenta"
       busy={busy}
       failure={conflict ? draftConflictMessage(conflict) : failure}
-      alreadyDone={busy ? undefined : changedInAnotherTab(opened, order)}
+      alreadyDone={busy ? undefined : changedInAnotherTab(openedVersion, order)}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

@@ -25,6 +25,7 @@ import {
 } from "../../domain/modifiers.ts";
 import type { ModifierSelection } from "../../domain/modifiers.ts";
 import { formatMXN } from "../../domain/money.ts";
+import { unitCentsWith } from "../../domain/order.ts";
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
 
 type ModifierDialogProps = {
@@ -139,20 +140,15 @@ export function ModifierDialog({
     (modifier) => !groups.some((group) => group.id === modifier.groupId),
   );
 
-  const unitCents = groups.reduce(
-    (total, group) =>
-      group.options.reduce(
-        (sum, option) =>
-          (chosenOptions[group.id] ?? []).includes(option.id)
-            ? sum + option.priceDeltaCents
-            : sum,
-        total,
-      ),
-    keptFromOtherGroups.reduce(
-      (sum, modifier) => sum + modifier.priceDeltaCents,
-      line?.unitPriceCents ?? product.priceCents,
+  const chosenNow = groups.flatMap((group) =>
+    group.options.filter((option) =>
+      (chosenOptions[group.id] ?? []).includes(option.id),
     ),
   );
+  const unitCents = unitCentsWith(line?.unitPriceCents ?? product.priceCents, [
+    ...keptFromOtherGroups,
+    ...chosenNow,
+  ]);
 
   function toggle(group: ModifierGroup, optionId: string) {
     setProblem(null);
