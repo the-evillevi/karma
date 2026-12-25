@@ -21,5 +21,8 @@ if (typeof document !== "undefined") {
   Element.prototype.releasePointerCapture ??= () => {};
 
   const { cleanup } = await import("@testing-library/react");
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    window.sessionStorage.clear();
+  });
 }

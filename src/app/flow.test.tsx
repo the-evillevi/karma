@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { renderApp } from "./testing.tsx";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
@@ -534,8 +534,6 @@ describe("EVL-130 [B] Ventas de hoy en pantalla", () => {
 });
 
 describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
-  const DRAFT_KEY = "karma.draft.v3";
-
   async function addWithModifiers(name: string, price: string) {
     await click(button(new RegExp(`^${name}\\s*\\$`)));
     await click(
@@ -624,107 +622,58 @@ describe("EVL-195 [A] Una cuenta nueva empieza vacía", () => {
     expectNewEmptyOrder();
     expect(store.getState().orders.o4).toEqual(before);
   });
+});
 
-  it("una cuenta guardada en otra pestaña no deja sus productos en la orden de esta", async () => {
-    window.localStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({
-        orderId: null,
-        baseVersion: null,
-        header: mostrador,
-        lines: linesOf([brownie]),
-      }),
-    );
-    await renderApp(<App />, { as: "barra" });
-    expect(panel().getByText("Brownie")).toBeDefined();
-
-    act(() => {
-      const emptied = JSON.stringify({
-        orderId: null,
-        baseVersion: null,
-        header: mostrador,
-        lines: [],
-      });
-      window.localStorage.setItem(DRAFT_KEY, emptied);
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: DRAFT_KEY,
-          newValue: emptied,
-          storageArea: window.localStorage,
-        }),
-      );
-    });
-
-    expectNewEmptyOrder();
-    await addCokes(1);
-    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Coca Cola"]);
-  });
-
-  it("la orden guardada en otra pestaña tampoco reaparece al volver a Venta", async () => {
-    window.localStorage.setItem(
-      DRAFT_KEY,
-      JSON.stringify({
-        orderId: null,
-        baseVersion: null,
-        header: mostrador,
-        lines: linesOf([brownie]),
-      }),
-    );
-    await renderApp(<App />, { as: "barra" });
-    expect(panel().getByText("Brownie")).toBeDefined();
-    goTo("#/cocina");
-
-    act(() => {
-      const emptied = JSON.stringify({
-        orderId: null,
-        baseVersion: null,
-        header: mostrador,
-        lines: [],
-      });
-      window.localStorage.setItem(DRAFT_KEY, emptied);
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: DRAFT_KEY,
-          newValue: emptied,
-          storageArea: window.localStorage,
-        }),
-      );
-    });
-    goTo("#/");
-
-    expectNewEmptyOrder();
-  });
-
-  it("charging an order keeps the new order another tab started meanwhile", async () => {
-    const { store } = await renderApp(<App />, { as: "barra" });
-    await addWithModifiers("Americano", "$50.00");
-    await chooseTable(3);
-    await click(button("Cobrar · $50.00"));
-    const checkout = within(await screen.findByRole("dialog"));
-    await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
-
-    const otherTab = JSON.stringify({
+describe("EVL-203 [A] Una orden en captura por pestaña", () => {
+  const DRAFT_KEY = "karma.draft.v3";
+  const orderWith = (...entries: Parameters<typeof linesOf>) =>
+    JSON.stringify({
       orderId: null,
       baseVersion: null,
       header: mostrador,
-      lines: linesOf([brownie]),
+      lines: linesOf(...entries),
     });
+
+  it("[A] La actualización no pierde la orden que ya estaba en captura", async () => {
+    window.localStorage.setItem(DRAFT_KEY, orderWith([brownie]));
+    const { unmount } = await renderApp(<App />, { as: "barra" });
+    expect(panel().getByText("Brownie")).toBeDefined();
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+
+    unmount();
+    await renderApp(<App />, { as: "barra" });
+    expect(panel().getByText("Brownie")).toBeDefined();
+
+    window.sessionStorage.clear();
+    cleanup();
+    await renderApp(<App />, { as: "barra" });
+    expect(panel().getByText("Sin productos")).toBeDefined();
+  });
+
+  it("ignores an order that another tab writes", async () => {
+    await renderApp(<App />, { as: "barra" });
+    await addCokes(1);
     act(() => {
-      window.localStorage.setItem(DRAFT_KEY, otherTab);
+      const other = orderWith([brownie]);
+      window.localStorage.setItem(DRAFT_KEY, other);
       window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: DRAFT_KEY,
-          newValue: otherTab,
-          storageArea: window.localStorage,
-        }),
+        new StorageEvent("storage", { key: DRAFT_KEY, newValue: other }),
       );
     });
-    await click(checkout.getByRole("button", { name: "Registrar pago" }));
-    await screen.findByRole("article", { name: "Ticket A-0001" });
+    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Coca Cola"]);
+    expect(panel().queryByText("Brownie")).toBeNull();
+  });
 
-    expect(Object.values(store.getState().orders)[0].status).toBe("paid");
-    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Brownie"]);
-    expect(window.localStorage.getItem(DRAFT_KEY)).toBe(otherTab);
+  it("keeps the order on screen when the browser refuses to store it", async () => {
+    await renderApp(<App />, { as: "barra" });
+    const refusal = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    await addCokes(1);
+    refusal.mockRestore();
+    expect(total()).toBe("$25.00");
   });
 });
 
@@ -806,7 +755,7 @@ describe("EVL-194 [B] La cuenta en edición siempre visible", () => {
   });
 
   it("una cuenta que no está en esta caja no se presenta como cuenta nueva", async () => {
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       "karma.draft.v3",
       JSON.stringify({
         orderId: "not-here-yet",
