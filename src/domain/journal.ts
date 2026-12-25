@@ -164,7 +164,7 @@ export function folioFor(folioNumber: number): string {
   return `A-${String(folioNumber).padStart(4, "0")}`;
 }
 
-function fingerprint(batch: CommandBatch): string {
+export function batchFingerprint(batch: CommandBatch): string {
   return JSON.stringify(batch, (_key, value: unknown) => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
       const record = value as Record<string, unknown>;
@@ -185,7 +185,7 @@ function groupOptionEdits(menu: MenuState, groupId: string): GroupOptionEdits {
 }
 
 export function applyBatch(state: PosState, batch: CommandBatch): PosState {
-  const identity = fingerprint(batch);
+  const identity = batchFingerprint(batch);
   if (Object.hasOwn(state.applied, batch.commandId)) {
     if (state.applied[batch.commandId] !== identity) {
       throw new JournalConflictError(batch.commandId);

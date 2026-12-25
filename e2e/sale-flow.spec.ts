@@ -53,7 +53,7 @@ test("[B] Cuenta de mesa guardada, enviada a cocina y cobrada", async ({
   await order(page).getByRole("radio", { name: "Mesa 3" }).click();
   await order(page).getByRole("button", { name: "Enviar comanda" }).click();
   await expect(
-    page.getByText("Comanda de A-0001 enviada a cocina"),
+    page.getByText("Comanda de A-0001 enviada a cocina", { exact: true }),
   ).toBeVisible();
 
   await page.reload();
