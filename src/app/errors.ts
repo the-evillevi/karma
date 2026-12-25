@@ -34,6 +34,9 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "invalid-cancel-quantity":
     "Elige una cantidad que ya se haya enviado a cocina.",
   "last-line": "La cuenta no puede quedar vacía. Cancela la cuenta completa.",
+  "sale-not-closed":
+    "Esta cuenta aún no se cobra. Cancélala desde Cuentas abiertas.",
+  "sale-voided": "Esta venta ya está anulada.",
   "account-changed":
     "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
   "unknown-order": "No se encontró la cuenta.",

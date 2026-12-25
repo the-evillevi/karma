@@ -4,6 +4,7 @@ import { CommandRejectedError, requireOpen } from "./commands.ts";
 import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
 import { quantityOf, remainingQuantity } from "./journal.ts";
 import { changeQuantity } from "./order.ts";
+import type { PaymentMethod } from "./payment.ts";
 
 export type CancelOrderInput = {
   orderId: string;
@@ -43,6 +44,18 @@ export type CancelLineInput = {
   quantity: number;
   reason: string;
 };
+
+export type VoidSaleInput = {
+  orderId: string;
+  refundMethod: PaymentMethod;
+  reason: string;
+};
+
+export function voidSale(
+  ...args: [PosState, CommandMeta, VoidSaleInput]
+): CommandBatch {
+  throw new Error(`not implemented: ${args.length}`);
+}
 
 export function cancelLine(
   state: PosState,

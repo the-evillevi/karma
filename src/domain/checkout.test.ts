@@ -121,6 +121,7 @@ describe("EVL-123 [D] Cierre de la venta", () => {
     const order = reloaded.orders["o-1"];
     expect(order.status).toBe("paid");
     expect(order.sale).toEqual({
+      paymentId: "op-2",
       closedAt: "2026-11-15T10:30:00.000-06:00",
       closedBy: luis,
       tipCents: 0,

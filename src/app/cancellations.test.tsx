@@ -3,12 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
+import { closeSale } from "../domain/checkout.ts";
 import { sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
 import type { CommandBatch, PosState } from "../domain/journal.ts";
+import type { PaymentMethod } from "../domain/payment.ts";
 import {
+  admin,
+  americano,
   amareto,
   brownie,
+  catalog,
   latte,
   linesOf,
   mesa,
@@ -17,6 +22,7 @@ import {
   sofi,
 } from "../domain/testing.ts";
 import { App } from "./App.tsx";
+import { localIso } from "./clock.ts";
 import { loadDraft } from "./draft.ts";
 import { renderApp } from "./testing.tsx";
 
@@ -270,5 +276,97 @@ describe("EVL-125 [B] Cancelar partidas en pantalla", () => {
     expect(comanda.getByText("1×")).toBeDefined();
     expect(comanda.getByText("1 cancelado")).toBeDefined();
     expect(comanda.getByRole("button", { name: "Empezar" })).toBeDefined();
+  });
+});
+
+const today = (commandId: string) => ({
+  ...meta(commandId, admin),
+  at: localIso(),
+});
+
+const soldToday = (orderId: string, method: PaymentMethod = "cash") => [
+  (state: PosState) =>
+    saveOrder(state, today(`save-${orderId}`), {
+      orderId,
+      header: mostrador,
+      lines: linesOf([americano]),
+    }),
+  (state: PosState) =>
+    closeSale(
+      state,
+      today(`pay-${orderId}`),
+      { orderId, tipCents: 0, payment: { method, receivedCents: 5000 } },
+      catalog.taxRateBps,
+    ),
+];
+
+const sale = (folio: string) =>
+  within(screen.getByRole("listitem", { name: `Venta ${folio}` }));
+
+async function annul(folio: string, reason: string, refund?: string) {
+  await click(sale(folio).getByRole("button", { name: `Anular ${folio}` }));
+  const form = await dialog();
+  if (refund) await click(form.getByRole("radio", { name: refund }));
+  await userEvent.type(form.getByLabelText("Motivo"), reason);
+  await click(form.getByRole("button", { name: "Anular venta" }));
+  await screen.findByText(`Venta ${folio} anulada`);
+}
+
+describe("EVL-125 [C] Anular una venta en pantalla", () => {
+  it("[C] Admin anula una venta cerrada", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1"), ...soldToday("o-2")),
+    });
+    goTo("#/ventas");
+    await annul("A-0002", "Cobro duplicado");
+
+    expect(sale("A-0002").getByText("Anulada")).toBeDefined();
+    expect(
+      sale("A-0002").queryByRole("button", { name: /^Anular/ }),
+    ).toBeNull();
+    expect(sale("A-0001").queryByText("Anulada")).toBeNull();
+    expect(orders(store)["o-2"].saleVoid).toMatchObject({
+      amountCents: 5000,
+      refundMethod: "cash",
+      reason: "Cobro duplicado",
+      paymentId: "pay-o-2",
+    });
+    await click(
+      sale("A-0002").getByRole("button", { name: "Ver ticket de A-0002" }),
+    );
+    const ticket = within(
+      await screen.findByRole("article", { name: "Ticket A-0002" }),
+    );
+    expect(ticket.getByText(/Venta anulada/)).toBeDefined();
+  });
+
+  it("starts from the original payment method and lets Admin change it", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1", "card")),
+    });
+    goTo("#/ventas");
+    await click(button("Anular A-0001"));
+    const form = await dialog();
+    expect(
+      form
+        .getByRole("radio", { name: "Tarjeta manual" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await click(form.getByRole("button", { name: "Volver" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await annul("A-0001", "Cobro duplicado", "Efectivo");
+    expect(orders(store)["o-1"].saleVoid?.refundMethod).toBe("cash");
+  });
+
+  it("only offers it to Admin", async () => {
+    await renderApp(<App />, {
+      as: "barra",
+      storage: await storageWith(...soldToday("o-1")),
+    });
+    goTo("#/ventas");
+    expect(sale("A-0001").getByText("$50.00")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Anular/ })).toBeNull();
   });
 });

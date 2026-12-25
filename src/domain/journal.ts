@@ -15,7 +15,7 @@ import type {
 import { emptyMenu } from "./menu.ts";
 import { changeQuantity } from "./order.ts";
 import type { OrderLine, OrderTotals } from "./order.ts";
-import type { Settlement } from "./payment.ts";
+import type { PaymentMethod, Settlement } from "./payment.ts";
 
 export type Actor = { userId: string; name: string; role: Role };
 
@@ -87,6 +87,14 @@ export type PosEvent =
       reason: string;
       comandas: { comandaId: string; quantity: number }[];
     }
+  | {
+      type: "sale-voided";
+      orderId: string;
+      paymentId: string;
+      amountCents: number;
+      refundMethod: PaymentMethod;
+      reason: string;
+    }
   | { type: "tables-configured"; count: number }
   | { type: "product-updated"; productId: string; changes: ProductChanges }
   | { type: "product-created"; product: Product }
@@ -107,6 +115,7 @@ export type PosEvent =
 export type CommandBatch = CommandMeta & { events: PosEvent[] };
 
 export type ClosedSale = {
+  paymentId: string;
   closedAt: string;
   closedBy: Actor;
   tipCents: number;
@@ -117,6 +126,12 @@ export type ClosedSale = {
 export type Cancellation = { at: string; by: Actor; reason: string };
 
 export type CancelledLine = Cancellation & { line: OrderLine };
+
+export type SaleVoid = Cancellation & {
+  paymentId: string;
+  amountCents: number;
+  refundMethod: PaymentMethod;
+};
 
 export type Order = {
   orderId: string;
@@ -133,6 +148,7 @@ export type Order = {
   sale: ClosedSale | null;
   cancellation: Cancellation | null;
   cancelledLines: CancelledLine[];
+  saleVoid: SaleVoid | null;
 };
 
 export type Comanda = {
@@ -284,6 +300,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               sale: null,
               cancellation: null,
               cancelledLines: [],
+              saleVoid: null,
             };
         next.orders = { ...next.orders, [event.orderId]: order };
         if (!existing) {
@@ -334,6 +351,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
             ...next.orders[event.orderId],
             status: "paid",
             sale: {
+              paymentId: snapshot.commandId,
               closedAt: snapshot.at,
               closedBy: snapshot.actor,
               tipCents: event.tipCents,
@@ -407,6 +425,8 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         }
         break;
       }
+      case "sale-voided":
+        throw new Error("not implemented");
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

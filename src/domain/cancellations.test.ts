@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { openOrders } from "./accounts.ts";
-import { cancelLine, cancelOrder } from "./cancellations.ts";
-import { closeSale } from "./checkout.ts";
+import { cancelLine, cancelOrder, voidSale } from "./cancellations.ts";
+import { closeSale, closedSales } from "./checkout.ts";
 import {
   PREPARATION_LABELS,
   advancePreparation,
@@ -27,6 +27,7 @@ import {
   luis,
   mesa,
   meta,
+  mostrador,
   rejectionOf,
   sofi,
 } from "./testing.ts";
@@ -394,5 +395,152 @@ describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
       cancelLatte(),
     );
     expect(replay([...batches, structuredClone(batches[2])])).toEqual(state);
+  });
+});
+
+const sell =
+  (orderId: string, method: "cash" | "card" = "cash", tipCents = 0) =>
+  (state: PosState): CommandBatch =>
+    closeSale(
+      state,
+      meta(`pay-${orderId}`, luis, "10:20"),
+      {
+        orderId,
+        tipCents,
+        payment: { method, receivedCents: 5000 + tipCents },
+      },
+      IVA,
+    );
+
+const saveAmericano = (orderId: string) => (state: PosState) =>
+  saveOrder(state, meta(`save-${orderId}`, sofi), {
+    orderId,
+    header: mostrador,
+    lines: linesOf([americano]),
+  });
+
+const annul =
+  (commandId = "op-400", refundMethod: "cash" | "card" | "transfer" = "cash") =>
+  (state: PosState) =>
+    voidSale(state, meta(commandId, admin, "11:00"), {
+      orderId: "o-2",
+      refundMethod,
+      reason: "Cobro duplicado",
+    });
+
+describe("EVL-125 [C] Anular una venta cerrada", () => {
+  const twoSales = () =>
+    journalOf(
+      saveAmericano("o-1"),
+      sell("o-1"),
+      saveAmericano("o-2"),
+      sell("o-2"),
+    ).state;
+
+  it("[C] Admin anula una venta cerrada", () => {
+    const before = twoSales();
+    const after = applyBatch(before, annul()(before));
+    const order = after.orders["o-2"];
+
+    expect(order.folio).toBe("A-0002");
+    expect(order.status).toBe("void");
+    expect(order.sale).toEqual(before.orders["o-2"].sale);
+    expect(order.lines).toEqual(before.orders["o-2"].lines);
+    expect(order.saleVoid).toEqual({
+      paymentId: "pay-o-2",
+      amountCents: 5000,
+      refundMethod: "cash",
+      reason: "Cobro duplicado",
+      by: admin,
+      at: "2026-11-15T11:00:00.000-06:00",
+    });
+    expect(order.sale?.paymentId).toBe("pay-o-2");
+    expect(closedSales(after).map((sale) => sale.folio)).toEqual([
+      "A-0002",
+      "A-0001",
+    ]);
+    expect(after.orders["o-1"]).toEqual(before.orders["o-1"]);
+  });
+
+  it("[C] Una venta anulada no se anula dos veces", () => {
+    const before = twoSales();
+    const once = applyBatch(before, annul()(before));
+    expect(rejectionOf(() => annul("op-401")(once))).toBe("sale-voided");
+    expect(applyBatch(once, annul()(before))).toEqual(once);
+  });
+
+  it("refunds by any payment method and leaves the tip out", () => {
+    const { state } = journalOf(
+      saveAmericano("o-2"),
+      sell("o-2", "card", 500),
+      annul("op-400", "transfer"),
+    );
+    expect(state.orders["o-2"].sale?.settlement).toMatchObject({
+      method: "card",
+      netCents: 5500,
+    });
+    expect(state.orders["o-2"].saleVoid).toMatchObject({
+      amountCents: 5000,
+      refundMethod: "transfer",
+    });
+  });
+
+  it("leaves the kitchen alone: payment and preparation are independent", () => {
+    const { state } = journalOf(
+      saveAmericano("o-2"),
+      send("c-1", "o-2"),
+      sell("o-2"),
+      annul(),
+    );
+    expect(state.comandas["c-1"].status).toBe("queued");
+  });
+
+  it("requires Admin, a reason and a sale that was charged", () => {
+    const state = twoSales();
+    for (const actor of [luis, sofi]) {
+      expect(
+        rejectionOf(() =>
+          voidSale(state, meta("op-400", actor), {
+            orderId: "o-2",
+            refundMethod: "cash",
+            reason: "Cobro duplicado",
+          }),
+        ),
+      ).toBe("not-allowed");
+    }
+    expect(
+      rejectionOf(() =>
+        voidSale(state, meta("op-400", admin), {
+          orderId: "o-2",
+          refundMethod: "cash",
+          reason: "  ",
+        }),
+      ),
+    ).toBe("reason-required");
+    const { state: open } = journalOf(saveAmericano("o-2"));
+    expect(rejectionOf(() => annul()(open))).toBe("sale-not-closed");
+    expect(rejectionOf(() => annul()(emptyState()))).toBe("unknown-order");
+    const { state: cancelled } = journalOf(
+      save("save", linesOf([americano]), "o-2"),
+      (current) =>
+        cancelOrder(current, meta("cancel", admin), {
+          orderId: "o-2",
+          reason: "El cliente se fue",
+        }),
+    );
+    expect(rejectionOf(() => annul()(cancelled))).toBe("order-cancelled");
+  });
+
+  it("does not reopen the account", () => {
+    const before = twoSales();
+    const state = applyBatch(before, annul()(before));
+    expect(openOrders(state)).toEqual([]);
+    for (const attempt of [
+      saveAmericano("o-2"),
+      sell("o-2"),
+      send("c-1", "o-2"),
+    ]) {
+      expect(rejectionOf(() => attempt(state))).toBe("sale-voided");
+    }
   });
 });
