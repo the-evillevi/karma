@@ -140,6 +140,7 @@ export function OrderPanel({
                       variant="ghost"
                       size="sm"
                       aria-label={`Cancelar ${line.name}`}
+                      disabled={changedElsewhere}
                       onClick={(event) =>
                         onCancelSent(line, event.currentTarget)
                       }

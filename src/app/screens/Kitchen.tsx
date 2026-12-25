@@ -28,16 +28,14 @@ function KitchenLine({
 }) {
   const remaining = remainingQuantity(comanda, line.lineId);
   const cancelled = line.quantity - remaining;
+  const nothingToPrepare = remaining === 0 || comanda.status === "cancelled";
   return (
     <li className="flex gap-3">
       <div
-        className={cn(
-          "flex min-w-0 gap-3",
-          (remaining === 0 || comanda.status === "cancelled") && "line-through",
-        )}
+        className={cn("flex min-w-0 gap-3", nothingToPrepare && "line-through")}
       >
         <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
-          {remaining === 0 ? line.quantity : remaining}×
+          {nothingToPrepare ? line.quantity : remaining}×
         </span>
         <div className="min-w-0">
           <p className="text-base leading-tight font-medium">{line.name}</p>
@@ -51,8 +49,8 @@ function KitchenLine({
           )}
         </div>
       </div>
-      {cancelled > 0 && (
-        <Badge variant="danger" className="ml-auto">
+      {cancelled > 0 && comanda.status !== "cancelled" && (
+        <Badge variant="danger" className="ml-auto self-start">
           <Ban aria-hidden="true" />
           <span>
             {cancelled} {cancelled === 1 ? "cancelado" : "cancelados"}

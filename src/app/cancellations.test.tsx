@@ -239,6 +239,22 @@ describe("EVL-125 [B] Cancelar partidas en pantalla", () => {
     ]);
   });
 
+  it("returns the focus to the item after cancelling part of it", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(twoLattes, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(button("Cancelar Latte")),
+    );
+  });
+
   it("only lets the sent quantity be cancelled and explains the last line", async () => {
     const { store } = await renderApp(<App />, {
       as: "admin",

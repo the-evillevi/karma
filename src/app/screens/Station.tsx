@@ -307,7 +307,7 @@ export function Station() {
           setEditing({ kind: "edit", product: productOf(menu, line), line });
       }}
       onCancelSent={
-        mayCancel && account?.status === "open" && !changedElsewhere
+        mayCancel && account?.status === "open"
           ? (line, returnFocus) =>
               setCancellingLine({ order: account, line, returnFocus })
           : undefined

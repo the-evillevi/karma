@@ -1,6 +1,7 @@
 import type { Cancellation, Order, PosState } from "./journal.ts";
 import type { PaymentMethod } from "./payment.ts";
 import { closedSales } from "./checkout.ts";
+import { lineTotalCents } from "./order.ts";
 
 export type DaySummary = {
   sales: Order[];
@@ -19,13 +20,61 @@ export type Correction = Cancellation & {
   amountCents: number;
 };
 
+function correctionsOf(order: Order): Correction[] {
+  const corrections: Correction[] = order.cancelledLines.map(
+    ({ line, at, by, reason }) => ({
+      kind: "line-cancelled",
+      order,
+      what: `${line.quantity} × ${line.name} cancelado`,
+      amountCents: lineTotalCents(line),
+      at,
+      by,
+      reason,
+    }),
+  );
+  if (order.cancellation) {
+    corrections.push({
+      ...order.cancellation,
+      kind: "account-cancelled",
+      order,
+      what: "Cuenta cancelada",
+      amountCents: order.lines.reduce(
+        (total, line) => total + lineTotalCents(line),
+        0,
+      ),
+    });
+  }
+  if (order.saleVoid) {
+    const { at, by, reason, amountCents } = order.saleVoid;
+    corrections.push({
+      kind: "sale-voided",
+      order,
+      what: "Venta anulada",
+      amountCents,
+      at,
+      by,
+      reason,
+    });
+  }
+  return corrections;
+}
+
+function isOn(day: string, at: string): boolean {
+  return at.slice(0, 10) === day;
+}
+
 export function dayCorrections(state: PosState, day: string): Correction[] {
-  throw new Error(`not implemented: ${state.lastFolioNumber} ${day}`);
+  return Object.values(state.orders)
+    .flatMap(correctionsOf)
+    .filter((correction) => isOn(day, correction.at))
+    .sort((left, right) =>
+      left.at < right.at ? 1 : left.at > right.at ? -1 : 0,
+    );
 }
 
 export function daySummary(state: PosState, day: string): DaySummary {
   const sales = closedSales(state).filter(
-    (order) => order.sale?.closedAt.slice(0, 10) === day,
+    ({ sale }) => sale !== null && isOn(day, sale.closedAt),
   );
   const summary: DaySummary = {
     sales,
@@ -42,5 +91,11 @@ export function daySummary(state: PosState, day: string): DaySummary {
     summary.tipsCents += sale.tipCents;
     summary.byMethod[sale.settlement.method] += sale.settlement.netCents;
   }
+  for (const { saleVoid } of Object.values(state.orders)) {
+    if (!saleVoid || !isOn(day, saleVoid.at)) continue;
+    summary.voidedCents += saleVoid.amountCents;
+    summary.byMethod[saleVoid.refundMethod] -= saleVoid.amountCents;
+  }
+  summary.netCents = summary.salesCents - summary.voidedCents;
   return summary;
 }
