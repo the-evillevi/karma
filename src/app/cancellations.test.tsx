@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import { cancelLine, cancelOrder, voidSale } from "../domain/cancellations.ts";
@@ -24,7 +24,8 @@ import {
 } from "../domain/testing.ts";
 import { App } from "./App.tsx";
 import { localIso } from "./clock.ts";
-import { loadDraft, storeDraft } from "./draft.ts";
+import { loadDraft, removeCancelledLine, storeDraft } from "./draft.ts";
+import type { Draft } from "./draft.ts";
 import { renderApp } from "./testing.tsx";
 
 function goTo(hash: string) {
@@ -718,19 +719,20 @@ describe("Correcciones de la revisión de EVL-125", () => {
     expect(loadDraft().lines).toHaveLength(3);
   });
 
+  const onlyLatte = (state: PosState) =>
+    saveOrder(state, meta("save-1", sofi), {
+      orderId: "o-1",
+      header: mesa(3),
+      lines: linesOf([latte]),
+    });
+  const withBrownie = (state: PosState) =>
+    saveOrder(state, meta("save-2", sofi, "10:06"), {
+      orderId: "o-1",
+      header: mesa(3),
+      lines: linesOf([latte], [brownie]),
+    });
+
   it("does not leave the order empty when an unsaved removal is pending", async () => {
-    const onlyLatte = (state: PosState) =>
-      saveOrder(state, meta("save-1", sofi), {
-        orderId: "o-1",
-        header: mesa(3),
-        lines: linesOf([latte]),
-      });
-    const withBrownie = (state: PosState) =>
-      saveOrder(state, meta("save-2", sofi, "10:06"), {
-        orderId: "o-1",
-        header: mesa(3),
-        lines: linesOf([latte], [brownie]),
-      });
     const { store } = await renderApp(<App />, {
       as: "admin",
       storage: await storageWith(onlyLatte, sent, withBrownie),
@@ -877,22 +879,37 @@ describe("Correcciones de la revisión de EVL-125", () => {
     },
   );
 
+  function holdSaves(storage: JournalStorage): () => Promise<void> {
+    let release = () => {};
+    const held = storage.exclusive(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    return () =>
+      act(async () => {
+        release();
+        await held;
+      });
+  }
+
   async function whileSaving(
     storage: JournalStorage,
     submit: () => Promise<void>,
     change: () => void,
   ) {
-    let release = () => {};
-    const held = storage.exclusive(
-      () => new Promise<void>((resolve) => (release = resolve)),
-    );
+    const letSave = holdSaves(storage);
     await submit();
     act(change);
-    await act(async () => {
-      release();
-      await held;
-    });
+    await letSave();
   }
+
+  function writeDraftBeforeItsEventArrives(draft: Draft) {
+    window.localStorage.setItem("karma.draft.v3", JSON.stringify(draft));
+  }
+
+  const withAmericano = (draft: Draft): Draft => ({
+    ...draft,
+    lines: [...draft.lines, { ...linesOf([americano])[0], lineId: "new" }],
+  });
 
   it("does not cancel an account that gets a new item while it is being saved", async () => {
     const { store, storage } = await renderApp(<App />, {
@@ -927,18 +944,18 @@ describe("Correcciones de la revisión de EVL-125", () => {
   it("does not cancel an item whose order is being emptied while it is saved", async () => {
     const { store, storage } = await renderApp(<App />, {
       as: "admin",
-      storage: await storageWith(lattesAndBrownie, sent),
+      storage: await storageWith(onlyLatte, sent, withBrownie),
     });
     await openAccount();
-    await click(button("Cancelar Brownie"));
+    await click(button("Cancelar Latte"));
     const form = await dialog();
     await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
     await whileSaving(
       storage,
-      () => click(form.getByRole("button", { name: "Cancelar 1 × Brownie" })),
+      () => click(form.getByRole("button", { name: "Cancelar 1 × Latte" })),
       () => {
         const draft = loadDraft();
-        storeDraft({ ...draft, lines: [draft.lines[1]] });
+        storeDraft({ ...draft, lines: [draft.lines[0]] });
       },
     );
     expect((await form.findByRole("alert")).textContent).toBe(
@@ -952,6 +969,143 @@ describe("Correcciones de la revisión de EVL-125", () => {
     );
     expect(orders(store)["o-1"].lines).toHaveLength(2);
     expect(loadDraft().lines).toHaveLength(1);
+  });
+
+  it("sees an item another tab just added even before the browser announces it", async () => {
+    const { store, storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    await openAccount();
+    await click(button("Cancelar cuenta"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "El cliente se fue");
+    await whileSaving(
+      storage,
+      () => click(form.getByRole("button", { name: "Cancelar cuenta" })),
+      () => writeDraftBeforeItsEventArrives(withAmericano(loadDraft())),
+    );
+    expect((await form.findByRole("alert")).textContent).toBe(UNSAVED);
+    expect(orders(store)["o-1"].status).toBe("open");
+    expect(loadDraft().lines).toHaveLength(3);
+  });
+
+  it("still sees the captured items when the browser refuses to store them", async () => {
+    const { store, storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    await openAccount();
+    await click(button("Cancelar cuenta"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "El cliente se fue");
+    const refusal = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    await whileSaving(
+      storage,
+      () => click(form.getByRole("button", { name: "Cancelar cuenta" })),
+      () => storeDraft(withAmericano(loadDraft())),
+    );
+    refusal.mockRestore();
+    expect((await form.findByRole("alert")).textContent).toBe(UNSAVED);
+    expect(orders(store)["o-1"].status).toBe("open");
+    expect(loadDraft().lines).toHaveLength(3);
+  });
+
+  it("does not subtract a cancelled item twice from an account reopened in another tab", async () => {
+    const { store, storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent),
+    });
+    await openAccount();
+    const [line] = loadDraft().lines;
+    await cancelInAnotherTab(storage, line.lineId, 1);
+    await waitFor(() => expect(orders(store)["o-1"].version).toBe(2));
+    const current = orders(store)["o-1"];
+    act(() =>
+      storeDraft({
+        ...loadDraft(),
+        baseVersion: current.version,
+        lines: current.lines,
+      }),
+    );
+    act(() => removeCancelledLine(current, line.lineId, 1));
+    expect(loadDraft().lines.map((each) => [each.name, each.quantity])).toEqual(
+      [
+        ["Latte", 1],
+        ["Brownie", 1],
+      ],
+    );
+  });
+
+  it("drops the empty account warning once the quantity is lowered", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(
+        (state) =>
+          saveOrder(state, meta("save", sofi), {
+            orderId: "o-1",
+            header: mesa(3),
+            lines: linesOf([latte, 2]),
+          }),
+        sent,
+      ),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar uno más" }));
+    await click(form.getByRole("button", { name: "Cancelar 2 × Latte" }));
+    await form.findByRole("alert");
+    await click(form.getByRole("button", { name: "Cancelar uno menos" }));
+    expect(form.queryByRole("alert")).toBeNull();
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    expect(orders(store)["o-1"].lines[0].quantity).toBe(1);
+  });
+
+  it("drops the missing reason warning once the reason is written", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    goTo("#/cuentas");
+    await click(button("Cancelar A-0001"));
+    const form = await dialog();
+    await click(form.getByRole("button", { name: "Cancelar cuenta" }));
+    await form.findByRole("alert");
+    await userEvent.type(form.getByLabelText("Motivo"), "E");
+    expect(form.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not let the refund change while the void is being saved", async () => {
+    const { store, storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1")),
+    });
+    goTo("#/ventas");
+    await click(button("Anular A-0001"));
+    const form = await dialog();
+    const reason = form.getByLabelText("Motivo");
+    await userEvent.type(reason, "Cobro duplicado");
+    const letSave = holdSaves(storage);
+    await click(form.getByRole("button", { name: "Anular venta" }));
+    await click(form.getByRole("radio", { name: "Tarjeta manual" }));
+    await userEvent.type(reason, " de la mesa");
+    expect(form.getByRole("radio", { name: "Efectivo" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(reason).toHaveProperty("value", "Cobro duplicado");
+    await letSave();
+    await screen.findByText(/Venta A-0001 anulada\. .* \(Efectivo\)\./);
+    expect(orders(store)["o-1"].saleVoid).toMatchObject({
+      reason: "Cobro duplicado",
+    });
   });
 
   it("asks to save the new items before cancelling the only sent one", async () => {
