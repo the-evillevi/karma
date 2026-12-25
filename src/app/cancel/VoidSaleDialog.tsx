@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { voidSale } from "../../domain/cancellations.ts";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
 import type { ClosedSale, Order } from "../../domain/journal.ts";
@@ -63,17 +62,19 @@ export function VoidSaleDialog({
         </legend>
         <div className="grid grid-cols-3 gap-2">
           {METHODS.map((method) => (
-            <Button
+            <label
               key={method}
-              type="button"
-              role="radio"
-              aria-checked={refundMethod === method}
-              variant={refundMethod === method ? "default" : "outline"}
-              className="h-auto px-2 whitespace-normal"
-              onClick={() => setRefundMethod(method)}
+              className="flex min-h-11 cursor-pointer items-center justify-center rounded-[var(--radius-button)] border border-primary px-2 text-center text-sm font-medium has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2"
             >
+              <input
+                type="radio"
+                name="metodo-reembolso"
+                className="sr-only"
+                checked={refundMethod === method}
+                onChange={() => setRefundMethod(method)}
+              />
               {PAYMENT_METHOD_LABELS[method]}
-            </Button>
+            </label>
           ))}
         </div>
       </fieldset>

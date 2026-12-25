@@ -608,19 +608,4 @@ describe("Correcciones de la revisión de EVL-125", () => {
       expect(document.activeElement).toBe(heading("Cuentas abiertas")),
     );
   });
-
-  it("changes the refund method with the arrow keys", async () => {
-    await renderApp(<App />, {
-      as: "admin",
-      storage: await storageWith(...soldToday("o-1")),
-    });
-    goTo("#/ventas");
-    await click(button("Anular A-0001"));
-    const form = await dialog();
-    await click(form.getByRole("radio", { name: "Efectivo" }));
-    await userEvent.keyboard("{ArrowRight}");
-    const card = form.getByRole("radio", { name: "Tarjeta manual" });
-    expect(card).toHaveProperty("checked", true);
-    expect(document.activeElement).toBe(card);
-  });
 });

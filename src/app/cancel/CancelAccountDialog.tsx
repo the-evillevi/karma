@@ -5,9 +5,17 @@ import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { orderTotals } from "../../domain/order.ts";
 import { catalog } from "../catalog.ts";
-import { EMPTY_DRAFT, loadDraft, storeDraft } from "../draft.ts";
+import {
+  EMPTY_DRAFT,
+  hasUnsavedChanges,
+  loadDraft,
+  storeDraft,
+} from "../draft.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
+
+export const UNSAVED_CHANGES =
+  "Esta cuenta tiene cambios sin guardar. Guárdala o deja de editarla antes de cancelarla.";
 
 type CancelAccountDialogProps = {
   order: Order;
@@ -25,7 +33,10 @@ export function CancelAccountDialog({
   const [openedVersion] = useState(order.version);
   const [reason, setReason] = useState("");
   const { failure, busy, save } = useGuardedSave(() => {
-    if (loadDraft().orderId === order.orderId) storeDraft(EMPTY_DRAFT);
+    const draft = loadDraft();
+    if (draft.orderId === order.orderId && !hasUnsavedChanges(draft, order)) {
+      storeDraft(EMPTY_DRAFT);
+    }
     onClose();
     onCancelled?.();
   });

@@ -5,7 +5,13 @@ import {
   requireNotVoid,
   requireOpen,
 } from "./commands.ts";
-import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
+import type {
+  Comanda,
+  CommandBatch,
+  CommandMeta,
+  Order,
+  PosState,
+} from "./journal.ts";
 import { quantityOf, remainingQuantity } from "./journal.ts";
 import { changeQuantity } from "./order.ts";
 import type { PaymentMethod } from "./payment.ts";
@@ -80,10 +86,21 @@ export function voidSale(
   };
 }
 
+function pendingComandasOf(state: PosState, orderId: string): Comanda[] {
+  return pendingComandas(state).filter(
+    (comanda) => comanda.orderId === orderId,
+  );
+}
+
 export function unservedQuantity(
-  ...args: [state: PosState, orderId: string, lineId: string]
+  state: PosState,
+  orderId: string,
+  lineId: string,
 ): number {
-  throw new Error(`not implemented: ${args.length}`);
+  return pendingComandasOf(state, orderId).reduce(
+    (total, comanda) => total + remainingQuantity(comanda, lineId),
+    0,
+  );
 }
 
 export function cancelLine(
@@ -127,8 +144,7 @@ function takeFromPendingComandas(
   state: PosState,
   { orderId, lineId, quantity }: CancelLineInput,
 ): { comandaId: string; quantity: number }[] {
-  const leastProgressThenNewest = pendingComandas(state)
-    .filter((comanda) => comanda.orderId === orderId)
+  const leastProgressThenNewest = pendingComandasOf(state, orderId)
     .reverse()
     .sort(
       (left, right) =>
@@ -161,9 +177,9 @@ export function cancelOrder(
         type: "order-cancelled",
         orderId: input.orderId,
         reason: requireReason(input.reason),
-        comandaIds: pendingComandas(state)
-          .filter((comanda) => comanda.orderId === input.orderId)
-          .map((comanda) => comanda.comandaId),
+        comandaIds: pendingComandasOf(state, input.orderId).map(
+          (comanda) => comanda.comandaId,
+        ),
       },
     ],
   };

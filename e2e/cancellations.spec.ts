@@ -71,6 +71,13 @@ test("[C] [D] Admin anula una venta y el corte muestra el neto", async ({
 
   await section(page, "Ventas de hoy");
   await page.getByRole("button", { name: "Anular A-0002" }).click();
+  const refund = (name: string) => page.getByRole("radio", { name });
+  await refund("Efectivo").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(refund("Tarjeta manual")).toBeChecked();
+  await expect(refund("Tarjeta manual")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(refund("Efectivo")).toBeChecked();
   await confirmWithReason(page, "Cobro duplicado", "Anular venta");
   const voided = page.getByRole("listitem", { name: "Venta A-0002" });
   await expect(voided.getByText("Anulada", { exact: true })).toBeVisible();

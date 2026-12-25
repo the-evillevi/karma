@@ -1,4 +1,4 @@
-import type { Cancellation, Order, PosState } from "./journal.ts";
+import type { Cancellation, Order, OrderHeader, PosState } from "./journal.ts";
 import type { PaymentMethod } from "./payment.ts";
 import { closedSales } from "./checkout.ts";
 import { lineTotalCents } from "./order.ts";
@@ -16,15 +16,17 @@ export type DaySummary = {
 export type Correction = Cancellation & {
   kind: "account-cancelled" | "line-cancelled" | "sale-voided";
   order: Order;
+  header: OrderHeader;
   what: string;
   amountCents: number;
 };
 
 function correctionsOf(order: Order): Correction[] {
   const corrections: Correction[] = order.cancelledLines.map(
-    ({ line, at, by, reason }) => ({
+    ({ line, header, at, by, reason }) => ({
       kind: "line-cancelled",
       order,
+      header,
       what: `${line.quantity} × ${line.name} cancelado`,
       amountCents: lineTotalCents(line),
       at,
@@ -37,6 +39,7 @@ function correctionsOf(order: Order): Correction[] {
       ...order.cancellation,
       kind: "account-cancelled",
       order,
+      header: order.header,
       what: "Cuenta cancelada",
       amountCents: order.lines.reduce(
         (total, line) => total + lineTotalCents(line),
@@ -49,6 +52,7 @@ function correctionsOf(order: Order): Correction[] {
     corrections.push({
       kind: "sale-voided",
       order,
+      header: order.header,
       what: "Venta anulada",
       amountCents,
       at,

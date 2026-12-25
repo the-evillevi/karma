@@ -7,11 +7,14 @@ import { accountSummary, openOrders } from "../../domain/accounts.ts";
 import { hasUnsentLines } from "../../domain/comanda.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { configureTables } from "../../domain/tables.ts";
-import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
+import {
+  CancelAccountDialog,
+  UNSAVED_CHANGES,
+} from "../cancel/CancelAccountDialog.tsx";
 import { catalog } from "../catalog.ts";
 import { timeOfDay } from "../clock.ts";
 import { useCommand, usePosState, useSession } from "../context.tsx";
-import { useDraft } from "../draft.ts";
+import { hasUnsavedChanges, useDraft } from "../draft.ts";
 import { errorMessage } from "../errors.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
@@ -46,6 +49,14 @@ export function Accounts() {
       lines: order.lines,
     });
     navigate("/");
+  }
+
+  function startCancelling(orderId: string, returnFocus: HTMLElement) {
+    if (hasUnsavedChanges(draft, state.orders[orderId])) {
+      toast.error(UNSAVED_CHANGES);
+      return;
+    }
+    setCancelling({ orderId, returnFocus });
   }
 
   async function setTables(count: number) {
@@ -134,10 +145,7 @@ export function Accounts() {
                         variant="ghost"
                         aria-label={`Cancelar ${summary.folio}`}
                         onClick={(event) =>
-                          setCancelling({
-                            orderId: order.orderId,
-                            returnFocus: event.currentTarget,
-                          })
+                          startCancelling(order.orderId, event.currentTarget)
                         }
                       >
                         Cancelar

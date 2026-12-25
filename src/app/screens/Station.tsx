@@ -35,12 +35,20 @@ import {
 } from "../../domain/order.ts";
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
 import { tableNumbers } from "../../domain/tables.ts";
-import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
+import {
+  CancelAccountDialog,
+  UNSAVED_CHANGES,
+} from "../cancel/CancelAccountDialog.tsx";
 import { CancelLineDialog } from "../cancel/CancelLineDialog.tsx";
 import { CheckoutDialog } from "../checkout/CheckoutDialog.tsx";
 import { Ticket } from "../checkout/Ticket.tsx";
 import { useCommand, useMenu, usePosState, useSession } from "../context.tsx";
-import { EMPTY_DRAFT, loadDraft, useDraft } from "../draft.ts";
+import {
+  EMPTY_DRAFT,
+  hasUnsavedChanges,
+  loadDraft,
+  useDraft,
+} from "../draft.ts";
 import type { Draft } from "../draft.ts";
 import { errorMessage } from "../errors.ts";
 import { newId } from "../ids.ts";
@@ -95,7 +103,7 @@ export function Station() {
     line: OrderLine;
     returnFocus: HTMLElement;
   } | null>(null);
-  const [ticket, setTicket] = useState<Order | null>(null);
+  const [ticketId, setTicketId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const chargingOrder = charging ? state.orders[charging] : undefined;
@@ -211,16 +219,24 @@ export function Station() {
 
   async function confirmCharge(input: CloseSaleInput) {
     const captured = loadDraft();
-    const after = await run((current, meta) =>
+    await run((current, meta) =>
       closeSale(current, meta, input, menu.taxRateBps),
     );
     setCharging(null);
     clearSavedDraft(captured.orderId === input.orderId ? captured : null);
-    setTicket(after.orders[input.orderId]);
+    setTicketId(input.orderId);
   }
 
   function startNewAccount() {
     if (!busyRef.current) setDraft(EMPTY_DRAFT);
+  }
+
+  function startCancelling(order: Order, returnFocus: HTMLElement) {
+    if (hasUnsavedChanges(draft, order)) {
+      toast.error(UNSAVED_CHANGES);
+      return;
+    }
+    setCancelling({ orderId: order.orderId, returnFocus });
   }
 
   const empty = lines.length === 0;
@@ -264,12 +280,7 @@ export function Station() {
           variant="ghost"
           size="sm"
           disabled={busy}
-          onClick={(event) =>
-            setCancelling({
-              orderId: account.orderId,
-              returnFocus: event.currentTarget,
-            })
-          }
+          onClick={(event) => startCancelling(account, event.currentTarget)}
         >
           Cancelar cuenta
         </Button>
@@ -403,8 +414,11 @@ export function Station() {
         />
       )}
 
-      {ticket && (
-        <TicketDialog order={ticket} onClose={() => setTicket(null)} />
+      {ticketId && (
+        <TicketDialog
+          order={state.orders[ticketId]}
+          onClose={() => setTicketId(null)}
+        />
       )}
     </div>
   );

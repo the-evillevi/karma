@@ -34,7 +34,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const state = usePosState();
-  const [ticket, setTicket] = useState<Order | null>(null);
+  const [ticketId, setTicketId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<{
     order: Order;
     sale: ClosedSale;
@@ -115,7 +115,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                     variant="outline"
                     size="sm"
                     aria-label={`Ver ticket de ${order.folio}`}
-                    onClick={() => setTicket(order)}
+                    onClick={() => setTicketId(order.orderId)}
                   >
                     Ver ticket
                   </Button>
@@ -163,7 +163,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                   <p className="text-sm break-words">{correction.reason}</p>
                   <p className="text-xs text-muted-foreground">
                     {timeOfDay(correction.at)} · {correction.by.name} ·{" "}
-                    {headerLabel(correction.order.header)}
+                    {headerLabel(correction.header)}
                   </p>
                 </div>
                 <p className="text-base font-medium tabular-nums">
@@ -179,8 +179,11 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
         <VoidSaleDialog {...voiding} onClose={() => setVoiding(null)} />
       )}
 
-      {ticket && (
-        <TicketDialog order={ticket} onClose={() => setTicket(null)} />
+      {ticketId && (
+        <TicketDialog
+          order={state.orders[ticketId]}
+          onClose={() => setTicketId(null)}
+        />
       )}
     </section>
   );

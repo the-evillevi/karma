@@ -126,7 +126,10 @@ export type ClosedSale = {
 
 export type Cancellation = { at: string; by: Actor; reason: string };
 
-export type CancelledLine = Cancellation & { line: OrderLine };
+export type CancelledLine = Cancellation & {
+  line: OrderLine;
+  header: OrderHeader;
+};
 
 export type SaleVoid = Cancellation & {
   paymentId: string;
@@ -406,6 +409,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               ...order.cancelledLines,
               {
                 line: { ...line, quantity },
+                header: order.header,
                 at: snapshot.at,
                 by: snapshot.actor,
                 reason: event.reason,

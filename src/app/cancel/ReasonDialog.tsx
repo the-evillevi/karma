@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "../menu/ProductDialogs.tsx";
+import { focusReturnFor, restoreFocus } from "./focus.ts";
 
 type ReasonDialogProps = {
   title: string;
@@ -43,6 +45,8 @@ export function ReasonDialog({
   onSubmit,
   children,
 }: ReasonDialogProps) {
+  const [focusReturn] = useState(() => focusReturnFor(returnFocus));
+
   function submit(event: FormEvent) {
     event.preventDefault();
     onSubmit();
@@ -54,7 +58,7 @@ export function ReasonDialog({
         className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          returnFocus.focus();
+          restoreFocus(focusReturn);
         }}
       >
         <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">

@@ -334,6 +334,7 @@ describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
     expect(order.cancelledLines).toEqual([
       {
         line: linesOf([latte])[0],
+        header: mesa(3),
         at: "2026-11-15T10:30:00.000-06:00",
         by: admin,
         reason: "Pedido por error",

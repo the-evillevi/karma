@@ -1,7 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cancelLine } from "../../domain/cancellations.ts";
+import { cancelLine, unservedQuantity } from "../../domain/cancellations.ts";
 import type { Order } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import {
@@ -9,6 +9,7 @@ import {
   lineUnitCents,
   type OrderLine,
 } from "../../domain/order.ts";
+import { usePosState } from "../context.tsx";
 import { loadDraft, storeDraft } from "../draft.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
@@ -30,6 +31,12 @@ function removeFromDraft(order: Order, lineId: string, quantity: number): void {
   });
 }
 
+function kitchenNotice(quantity: number, unserved: number): string {
+  if (unserved === 0) return "Ya se entregó, así que cocina no recibe aviso.";
+  if (quantity <= unserved) return "Se avisa a cocina.";
+  return `Se avisa a cocina de ${unserved}; el resto ya se entregó.`;
+}
+
 export function CancelLineDialog({
   order,
   line,
@@ -43,6 +50,7 @@ export function CancelLineDialog({
     removeFromDraft(after.orders[order.orderId], line.lineId, quantity);
     onClose();
   });
+  const unserved = unservedQuantity(usePosState(), order.orderId, line.lineId);
   const sent = order.sentQuantities[line.lineId] ?? 0;
   const what = `${quantity} × ${line.name}`;
 
@@ -63,8 +71,8 @@ export function CancelLineDialog({
   return (
     <ReasonDialog
       title={`Cancelar ${line.name}`}
-      description={`Cuenta ${order.folio} · En cocina: ${sent}`}
-      consequence={`Se descuentan ${formatMXN(lineUnitCents(line) * quantity)} de la cuenta y se avisa a cocina.`}
+      description={`Cuenta ${order.folio} · Enviados a cocina: ${sent}`}
+      consequence={`Se descuentan ${formatMXN(lineUnitCents(line) * quantity)} de la cuenta. ${kitchenNotice(quantity, unserved)}`}
       submitLabel={`Cancelar ${what}`}
       busy={busy}
       failure={failure}
