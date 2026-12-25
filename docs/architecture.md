@@ -22,7 +22,7 @@ The current state (`PosState`: orders, comandas, table count) is rebuilt by **re
 - **Closed sales are never edited.** There is no update path, only new events. Corrections (EVL-125) will be compensating events.
 - **Captured prices are snapshots.** `order-saved` stores the full lines, with names, prices and modifiers as captured.
 - **Payment and preparation are independent.** `sale-closed` touches the order; `comanda-sent` and `preparation-advanced` touch comandas.
-- **Sync later is "send the batches".** EVL-126 [C]–[E] push the same documents to the server and mark them acknowledged.
+- **Sync is "send the batches".** `syncPending` (`src/data/sync.ts`) pushes the unacknowledged batches unchanged, in journal order, and stops at the first failure or conflict. The server's rule for a repeated `commandId` is `receiveBatch` (`src/domain/sync.ts`). Nothing calls the queue yet: EVL-126 [D] adds the Supabase server and stores the acknowledgements.
 
 ## The path of an operation
 

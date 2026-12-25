@@ -1,3 +1,4 @@
+import { batchFingerprint } from "./journal.ts";
 import type { CommandBatch } from "./journal.ts";
 
 export type PushResult = "accepted" | "duplicate" | "conflict";
@@ -6,16 +7,17 @@ export function receiveBatch(
   log: readonly CommandBatch[],
   batch: CommandBatch,
 ): { log: readonly CommandBatch[]; result: PushResult } {
-  void log;
-  void batch;
-  throw new Error("not implemented");
+  const stored = log.find(({ commandId }) => commandId === batch.commandId);
+  if (!stored) {
+    return { log: [...log, structuredClone(batch)], result: "accepted" };
+  }
+  const identical = batchFingerprint(stored) === batchFingerprint(batch);
+  return { log, result: identical ? "duplicate" : "conflict" };
 }
 
 export function nextToSync(
   journal: readonly CommandBatch[],
   acknowledged: ReadonlySet<string>,
 ): CommandBatch[] {
-  void journal;
-  void acknowledged;
-  throw new Error("not implemented");
+  return journal.filter(({ commandId }) => !acknowledged.has(commandId));
 }
