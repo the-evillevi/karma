@@ -96,6 +96,51 @@ test("[C] [D] Admin anula una venta y el corte muestra el neto", async ({
   await expect(page.getByRole("button", { name: /^Anular/ })).toHaveCount(0);
 });
 
+test("[A] [C] Otra pestaña no pide cobrar ni devolver lo que ya se corrigió", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await signIn(page, PIN.admin);
+  const other = await context.newPage();
+  await other.goto("/");
+  await signIn(other, PIN.admin);
+
+  await addProduct(page, "Americano");
+  await page.getByRole("button", { name: "Agregar · $50.00" }).click();
+  await page.getByRole("button", { name: "Cobrar · $50.00" }).click();
+  await section(other, "Cuentas abiertas");
+  await other.getByRole("button", { name: "Cancelar A-0001" }).click();
+  await confirmWithReason(other, "El cliente se fue", "Cancelar cuenta");
+  const checkout = page.getByRole("dialog", { name: "Cobrar A-0001" });
+  await expect(checkout.getByRole("alert")).toHaveText(
+    "Esta cuenta se canceló en otra pantalla. No la cobres.",
+  );
+  await expect(
+    checkout.getByRole("button", { name: "Registrar pago" }),
+  ).toHaveCount(0);
+  await checkout.getByRole("button", { name: "Entendido" }).click();
+
+  await addProduct(page, "Americano");
+  await page.getByRole("button", { name: "Agregar · $50.00" }).click();
+  await page.getByRole("button", { name: "Cobrar · $50.00" }).click();
+  await page.getByLabel("Efectivo recibido").fill("50");
+  await page.getByRole("button", { name: "Registrar pago" }).click();
+  await page.getByRole("button", { name: "Listo" }).click();
+  for (const tab of [page, other]) {
+    await section(tab, "Ventas de hoy");
+    await tab.getByRole("button", { name: "Anular A-0002" }).click();
+  }
+  await confirmWithReason(page, "Cobro duplicado", "Anular venta");
+  const refund = other.getByRole("dialog", { name: "Anular venta A-0002" });
+  await expect(refund.getByRole("alert")).toHaveText(
+    "Esta venta ya se anuló en otra pantalla. No devuelvas el dinero otra vez.",
+  );
+  await expect(
+    refund.getByRole("button", { name: "Anular venta" }),
+  ).toHaveCount(0);
+});
+
 test.describe("en teléfono", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

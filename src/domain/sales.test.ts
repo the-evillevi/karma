@@ -11,6 +11,7 @@ import { dayCorrections, daySummary } from "./sales.ts";
 import type { Product } from "./catalog.ts";
 import {
   admin,
+  amareto,
   americano,
   brownie,
   catalog,
@@ -270,5 +271,62 @@ describe("EVL-125 [D] Anulaciones en Ventas de hoy", () => {
     ]);
     expect(dayCorrections(state, "2026-11-14")).toEqual([]);
     expect(daySummary(state, "2026-11-15").salesCents).toBe(10000);
+  });
+
+  it("says which variant was cancelled and how a sale was refunded", () => {
+    let state = applyBatch(
+      emptyState(),
+      saveOrder(emptyState(), meta("save", sofi), {
+        orderId: "o-1",
+        header: mostrador,
+        lines: linesOf([latte], [latte, 1, [amareto]]).map((line, index) => ({
+          ...line,
+          note: index === 1 ? "Sin azúcar" : "",
+        })),
+      }),
+    );
+    state = applyBatch(
+      state,
+      sendComanda(state, meta("send", sofi), {
+        orderId: "o-1",
+        comandaId: "k-1",
+      }),
+    );
+    state = applyBatch(
+      state,
+      cancelLine(state, meta("line", admin, "10:10"), {
+        orderId: "o-1",
+        lineId: "l2",
+        quantity: 1,
+        reason: "Pedido por error",
+      }),
+    );
+    expect(dayCorrections(state, "2026-11-15")[0].detail).toBe(
+      "Amareto · Nota: Sin azúcar",
+    );
+    state = applyBatch(
+      state,
+      cancelOrder(state, meta("account", admin, "10:20"), {
+        orderId: "o-1",
+        reason: "El cliente se fue",
+      }),
+    );
+    expect(dayCorrections(state, "2026-11-15")[0].detail).toBe("");
+
+    const sold = sale(emptyState(), "o-2", americano, meta("pay", luis), {
+      method: "card",
+      receivedCents: 5000,
+    });
+    const voided = applyBatch(
+      sold,
+      voidSale(sold, meta("void", admin), {
+        orderId: "o-2",
+        refundMethod: "cash",
+        reason: "Cobro duplicado",
+      }),
+    );
+    expect(dayCorrections(voided, "2026-11-15")[0].detail).toBe(
+      "Reembolso: Efectivo",
+    );
   });
 });

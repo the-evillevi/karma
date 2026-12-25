@@ -18,6 +18,7 @@ export type Correction = Cancellation & {
   order: Order;
   header: OrderHeader;
   what: string;
+  detail: string;
   amountCents: number;
 };
 
@@ -28,6 +29,7 @@ function correctionsOf(order: Order): Correction[] {
       order,
       header,
       what: `${line.quantity} × ${line.name} cancelado`,
+      detail: "not implemented",
       amountCents: lineTotalCents(line),
       at,
       by,
@@ -41,6 +43,7 @@ function correctionsOf(order: Order): Correction[] {
       order,
       header: order.header,
       what: "Cuenta cancelada",
+      detail: "",
       amountCents: order.lines.reduce(
         (total, line) => total + lineTotalCents(line),
         0,
@@ -54,6 +57,7 @@ function correctionsOf(order: Order): Correction[] {
       order,
       header: order.header,
       what: "Venta anulada",
+      detail: "not implemented",
       amountCents,
       at,
       by,
