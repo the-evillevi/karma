@@ -194,6 +194,16 @@ function groupOptionEdits(menu: MenuState, groupId: string): GroupOptionEdits {
     : { changes: {}, added: [] };
 }
 
+function recordStatus(
+  comanda: Comanda,
+  status: PreparationStatus,
+  at: string,
+): void {
+  comanda.status = status;
+  comanda.updatedAt = at;
+  comanda.statusHistory = [...comanda.statusHistory, { status, at }];
+}
+
 export function applyBatch(state: PosState, batch: CommandBatch): PosState {
   const identity = batchFingerprint(batch);
   if (Object.hasOwn(state.applied, batch.commandId)) {
@@ -275,12 +285,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         break;
       }
       case "preparation-advanced":
-        next.comandas[event.comandaId].status = event.status;
-        next.comandas[event.comandaId].updatedAt = snapshot.at;
-        next.comandas[event.comandaId].statusHistory = [
-          ...next.comandas[event.comandaId].statusHistory,
-          { status: event.status, at: snapshot.at },
-        ];
+        recordStatus(next.comandas[event.comandaId], event.status, snapshot.at);
         break;
       case "sale-closed":
         next.orders = {
@@ -298,8 +303,26 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
           },
         };
         break;
-      case "order-cancelled":
-        throw new Error("not implemented");
+      case "order-cancelled": {
+        const order = next.orders[event.orderId];
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...order,
+            status: "void",
+            version: order.version + 1,
+            cancellation: {
+              at: snapshot.at,
+              by: snapshot.actor,
+              reason: event.reason,
+            },
+          },
+        };
+        for (const comandaId of event.comandaIds) {
+          recordStatus(next.comandas[comandaId], "cancelled", snapshot.at);
+        }
+        break;
+      }
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

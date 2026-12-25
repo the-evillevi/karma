@@ -1,4 +1,5 @@
 import { Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { can } from "../../domain/access.ts";
@@ -6,6 +7,7 @@ import { accountSummary, openOrders } from "../../domain/accounts.ts";
 import { hasUnsentLines } from "../../domain/comanda.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { configureTables } from "../../domain/tables.ts";
+import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
 import { catalog } from "../catalog.ts";
 import { timeOfDay } from "../clock.ts";
 import { useCommand, usePosState, useSession } from "../context.tsx";
@@ -21,7 +23,12 @@ export function Accounts() {
   const { user } = useSession();
   const [draft, setDraft] = useDraft();
   const toast = useToast();
+  const [cancelling, setCancelling] = useState<{
+    orderId: string;
+    returnFocus: HTMLElement;
+  } | null>(null);
   const orders = openOrders(state);
+  const mayCancel = user ? can(user.role, "cancel") : false;
   const mayConfigure = user ? can(user.role, "configure-tables") : false;
 
   function open(orderId: string) {
@@ -115,18 +122,42 @@ export function Accounts() {
                   {itemCountLabel(summary.itemCount)} · {summary.responsible} ·{" "}
                   {timeOfDay(summary.openedAt)}
                 </p>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   {hasUnsentLines(state, order.orderId) ? (
                     <Badge variant="pending">Por enviar a cocina</Badge>
                   ) : (
                     <Badge variant="outline">Enviada a cocina</Badge>
                   )}
-                  <Button onClick={() => open(order.orderId)}>Abrir</Button>
+                  <div className="flex items-center gap-1">
+                    {mayCancel && (
+                      <Button
+                        variant="ghost"
+                        aria-label={`Cancelar ${summary.folio}`}
+                        onClick={(event) =>
+                          setCancelling({
+                            orderId: order.orderId,
+                            returnFocus: event.currentTarget,
+                          })
+                        }
+                      >
+                        Cancelar
+                      </Button>
+                    )}
+                    <Button onClick={() => open(order.orderId)}>Abrir</Button>
+                  </div>
                 </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {cancelling && (
+        <CancelAccountDialog
+          order={state.orders[cancelling.orderId]}
+          returnFocus={cancelling.returnFocus}
+          onClose={() => setCancelling(null)}
+        />
       )}
     </section>
   );

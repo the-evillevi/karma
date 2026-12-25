@@ -3,6 +3,7 @@ import { can } from "./access.ts";
 import type {
   CommandBatch,
   CommandMeta,
+  Order,
   OrderHeader,
   PosState,
 } from "./journal.ts";
@@ -69,6 +70,17 @@ export class CommandRejectedError extends Error {
   }
 }
 
+export function requireNotVoid(order: Order): void {
+  if (order.status === "void") {
+    throw new CommandRejectedError("order-cancelled");
+  }
+}
+
+export function requireOpen(order: Order): void {
+  requireNotVoid(order);
+  if (order.status !== "open") throw new CommandRejectedError("order-closed");
+}
+
 export type SaveOrderInput = {
   orderId: string;
   expectedVersion?: number | null;
@@ -102,9 +114,7 @@ export function saveOrder(
   const existing = Object.hasOwn(state.orders, input.orderId)
     ? state.orders[input.orderId]
     : undefined;
-  if (existing && existing.status !== "open") {
-    throw new CommandRejectedError("order-closed");
-  }
+  if (existing) requireOpen(existing);
   if (
     input.expectedVersion !== undefined &&
     (existing

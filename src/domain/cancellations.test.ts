@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { openOrders } from "./accounts.ts";
-import { cancelOrder, kitchenComandas } from "./cancellations.ts";
+import { cancelOrder } from "./cancellations.ts";
 import { closeSale } from "./checkout.ts";
 import {
   PREPARATION_LABELS,
   advancePreparation,
+  kitchenComandas,
   nextPreparationStatus,
   pendingComandas,
   sendComanda,

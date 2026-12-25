@@ -35,6 +35,7 @@ import {
 } from "../../domain/order.ts";
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
 import { tableNumbers } from "../../domain/tables.ts";
+import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
 import { CheckoutDialog } from "../checkout/CheckoutDialog.tsx";
 import { Ticket } from "../checkout/Ticket.tsx";
 import { useCommand, useMenu, usePosState, useSession } from "../context.tsx";
@@ -84,6 +85,10 @@ export function Station() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [charging, setCharging] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<{
+    orderId: string;
+    returnFocus: HTMLElement;
+  } | null>(null);
   const [ticket, setTicket] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -96,6 +101,7 @@ export function Station() {
   const changedElsewhere =
     account !== undefined && account.version !== draft.baseVersion;
   const mayCharge = user ? can(user.role, "charge") : false;
+  const mayCancel = user ? can(user.role, "cancel") : false;
 
   function setLines(next: OrderLine[]) {
     if (busyRef.current) return;
@@ -247,6 +253,21 @@ export function Station() {
             : "Vaciar orden"}
         </Button>
       )}
+      {mayCancel && account?.status === "open" && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={(event) =>
+            setCancelling({
+              orderId: account.orderId,
+              returnFocus: event.currentTarget,
+            })
+          }
+        >
+          Cancelar cuenta
+        </Button>
+      )}
     </div>
   );
 
@@ -351,6 +372,15 @@ export function Station() {
           onCancel={() => setCharging(null)}
           onConfirm={confirmCharge}
           errorText={errorMessage}
+        />
+      )}
+
+      {cancelling && (
+        <CancelAccountDialog
+          order={state.orders[cancelling.orderId]}
+          returnFocus={cancelling.returnFocus}
+          onClose={() => setCancelling(null)}
+          onCancelled={() => setSheetOpen(false)}
         />
       )}
 

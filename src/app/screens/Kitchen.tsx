@@ -1,7 +1,12 @@
+import { Ban } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   NEXT_ACTION_LABELS,
+  PREPARATION_LABELS,
   advancePreparation,
+  kitchenComandas,
   nextPreparationStatus,
   pendingComandas,
 } from "../../domain/comanda.ts";
@@ -17,7 +22,8 @@ export function Kitchen() {
   const state = usePosState();
   const run = useCommand();
   const toast = useToast();
-  const comandas = pendingComandas(state);
+  const comandas = kitchenComandas(state);
+  const pendingCount = pendingComandas(state).length;
   const now = useNow();
 
   async function advance(comanda: Comanda) {
@@ -40,9 +46,9 @@ export function Kitchen() {
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="text-xl font-medium">Cocina</h1>
         <p className="text-sm text-muted-foreground">
-          {comandas.length === 1
+          {pendingCount === 1
             ? "1 comanda pendiente"
-            : `${comandas.length} comandas pendientes`}
+            : `${pendingCount} comandas pendientes`}
         </p>
       </div>
 
@@ -71,9 +77,21 @@ export function Kitchen() {
                     {comanda.sentBy.name}
                   </p>
                 </div>
-                <StatusPill comanda={comanda} now={now} />
+                {comanda.status === "cancelled" ? (
+                  <Badge variant="danger">
+                    <Ban aria-hidden="true" />
+                    {PREPARATION_LABELS.cancelled}
+                  </Badge>
+                ) : (
+                  <StatusPill comanda={comanda} now={now} />
+                )}
               </div>
-              <ul className="flex flex-col gap-2 border-y border-border py-3">
+              <ul
+                className={cn(
+                  "flex flex-col gap-2 border-y border-border py-3",
+                  comanda.status === "cancelled" && "line-through",
+                )}
+              >
                 {comanda.lines.map((line) => (
                   <li key={line.lineId} className="flex gap-3">
                     <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
@@ -95,9 +113,11 @@ export function Kitchen() {
                   </li>
                 ))}
               </ul>
-              <Button size="lg" onClick={() => advance(comanda)}>
-                {NEXT_ACTION_LABELS[comanda.status]}
-              </Button>
+              {nextPreparationStatus(comanda.status) && (
+                <Button size="lg" onClick={() => advance(comanda)}>
+                  {NEXT_ACTION_LABELS[comanda.status]}
+                </Button>
+              )}
             </li>
           ))}
         </ul>
