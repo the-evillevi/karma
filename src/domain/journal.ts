@@ -35,7 +35,8 @@ export type OrderHeader = {
   customer: Customer;
 };
 
-export type PreparationStatus = "queued" | "preparing" | "ready" | "served";
+export type PreparationStatus =
+  "queued" | "preparing" | "ready" | "served" | "cancelled";
 
 export type ComandaLine = {
   lineId: string;
@@ -71,6 +72,12 @@ export type PosEvent =
       settlement: Settlement;
       totals: OrderTotals;
     }
+  | {
+      type: "order-cancelled";
+      orderId: string;
+      reason: string;
+      comandaIds: string[];
+    }
   | { type: "tables-configured"; count: number }
   | { type: "product-updated"; productId: string; changes: ProductChanges }
   | { type: "product-created"; product: Product }
@@ -98,12 +105,14 @@ export type ClosedSale = {
   totals: OrderTotals;
 };
 
+export type Cancellation = { at: string; by: Actor; reason: string };
+
 export type Order = {
   orderId: string;
   folio: string;
   header: OrderHeader;
   lines: OrderLine[];
-  status: "open" | "paid";
+  status: "open" | "paid" | "void";
   version: number;
   openedAt: string;
   openedBy: Actor;
@@ -111,6 +120,7 @@ export type Order = {
   updatedBy: Actor;
   sentQuantities: Record<string, number>;
   sale: ClosedSale | null;
+  cancellation: Cancellation | null;
 };
 
 export type Comanda = {
@@ -222,6 +232,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               updatedBy: snapshot.actor,
               sentQuantities: {},
               sale: null,
+              cancellation: null,
             };
         next.orders = { ...next.orders, [event.orderId]: order };
         if (!existing) {
@@ -287,6 +298,8 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
           },
         };
         break;
+      case "order-cancelled":
+        throw new Error("not implemented");
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

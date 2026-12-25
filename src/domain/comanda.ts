@@ -21,6 +21,7 @@ export const PREPARATION_LABELS: Record<PreparationStatus, string> = {
   preparing: "Preparando",
   ready: "Lista",
   served: "Entregada",
+  cancelled: "Cancelada",
 };
 
 export const NEXT_ACTION_LABELS: Record<PreparationStatus, string | null> = {
@@ -28,6 +29,7 @@ export const NEXT_ACTION_LABELS: Record<PreparationStatus, string | null> = {
   preparing: "Marcar lista",
   ready: "Entregar",
   served: null,
+  cancelled: null,
 };
 
 export function nextPreparationStatus(

@@ -29,6 +29,8 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "not-allowed": "Tu usuario no tiene permiso para esta acción.",
   "empty-order": "Agrega al menos un producto.",
   "order-closed": "Esta cuenta ya fue cobrada y no se puede modificar.",
+  "order-cancelled": "Esta cuenta está cancelada y no se puede modificar.",
+  "reason-required": "Escribe el motivo.",
   "account-changed":
     "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
   "unknown-order": "No se encontró la cuenta.",
@@ -41,6 +43,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "nothing-new": "No hay productos nuevos que enviar a cocina.",
   "unknown-comanda": "No se encontró la comanda.",
   "comanda-finished": "Esta comanda ya fue entregada.",
+  "comanda-cancelled": "Esta comanda está cancelada.",
   "invalid-preparation-step": "La comanda cambió; revisa su estado.",
   "pending-balance": "El pago no cubre el total a liquidar.",
   "invalid-tip": "La propina no es válida.",
