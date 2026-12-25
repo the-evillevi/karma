@@ -1,6 +1,6 @@
 # ADR-001: Offline-first storage and multi-device sync
 
-**Status:** Proposed for EVL-114 review. Revised on 1 December 2026; the open decisions are listed at the end.
+**Status:** Accepted on 24 December 2026. Revised on 1 December 2026; the decisions it settled are listed at the end.
 **First draft:** 29 September 2026 (single cash-register writer). This revision replaces it.
 
 ## Context
@@ -119,7 +119,7 @@ The Supabase copy is operational, not a historical backup. EVL-111 still applies
 | -------------------------------------------------------------------- | ------------------------- |
 | Push queue: rebase the red tests on `main`, remove their comments    | EVL-126 [C]               |
 | `command_batches` table, RLS, local acknowledgements                 | EVL-126 [D]               |
-| Pull, checkpoint, Realtime and rebase (§3, §4)                       | New slice, see decision 1 |
+| Pull, checkpoint, Realtime and rebase (§3, §4)                       | EVL-126 [E], new slice    |
 | `baseVersion` on events, conflicts kept on replay (§5)               | EVL-157 [A], moved to M1  |
 | Device enrolment and folio letters (§7, §8)                          | EVL-118 [D]               |
 | Users as journal events                                              | EVL-118 [C]               |
@@ -127,10 +127,12 @@ The Supabase copy is operational, not a historical backup. EVL-111 still applies
 
 `docs/domain/order-lifecycle.md` drops its single-writer rule in the same change as this ADR.
 
-## Open decisions (Levi)
+## Decisions (accepted 24 December 2026)
 
-1. **Where does pull live?** Recommendation: a new EVL-126 [E], "Recibir las operaciones de otros dispositivos", so that M1 holds the whole sync.
-2. **Two devices editing the same account.** Recommendation: a version check on the whole account now (§5), and line-level events only if conflicts turn out to be frequent. In a café, one waiter usually owns a table.
-3. **Folio letters per device** (§7). Recommendation: yes. The alternative, a folio assigned by the server, doesn't exist offline, and the ticket needs one.
-4. **Conflict detection in M1.** Recommendation: yes. Pull makes conflicts real, so EVL-157 [A] has to ship with it. The resolution screen can stay in M3; until then, Admin sees the "requiere revisión" list.
-5. **Outage behaviour** (§9). Recommendation: accept it and ask Carlos how often the internet fails and whether a phone hotspot is an option.
+1. **Where pull lives.** A new slice, EVL-126 [E], "Recibir las operaciones de otros dispositivos", so that M1 holds the whole sync.
+2. **Two devices editing the same account.** A version check on the whole account (§5). Line-level events only if conflicts turn out to be frequent. In a café, one waiter usually owns a table.
+3. **Folio letters per device** (§7). Yes. A folio assigned by the server doesn't exist offline, and the ticket needs one.
+4. **Conflict detection in M1.** Yes. Pull makes conflicts real, so EVL-157 [A] ships with it. The resolution screen can stay in M3; until then, Admin sees the "requiere revisión" list.
+5. **Outage behaviour** (§9). Accepted: devices keep selling without seeing each other until the connection returns.
+
+Still to ask Carlos: how often the internet fails, and whether a phone hotspot is an option.
