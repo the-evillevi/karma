@@ -370,3 +370,53 @@ describe("EVL-125 [C] Anular una venta en pantalla", () => {
     expect(screen.queryByRole("button", { name: /^Anular/ })).toBeNull();
   });
 });
+
+describe("EVL-125 [D] Anulaciones en Ventas de hoy en pantalla", () => {
+  const tiles = () =>
+    (
+      screen.getByRole("heading", { name: "Ventas de hoy" })
+        .nextElementSibling as HTMLElement
+    ).textContent;
+
+  it("[D] El corte distingue ventas, anulaciones y neto", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1"), ...soldToday("o-2")),
+    });
+    goTo("#/ventas");
+    expect(tiles()).not.toContain("Anulado");
+    await annul("A-0002", "Cobro duplicado");
+
+    expect(tiles()).toContain("Vendido$100.00");
+    expect(tiles()).toContain("Anulado$50.00");
+    expect(tiles()).toContain("Neto$50.00");
+    expect(tiles()).toContain("Efectivo neto$50.00");
+    const list = within(
+      screen.getByRole("list", { name: "Cancelaciones y anulaciones" }),
+    );
+    const [entry] = list.getAllByRole("listitem");
+    expect(entry.textContent).toContain("A-0002 · Venta anulada");
+    expect(entry.textContent).toContain("Cobro duplicado");
+    expect(entry.textContent).toContain("Admin");
+    expect(entry.textContent).toContain("$50.00");
+  });
+
+  it("shows today's cancelled accounts even when nothing was sold", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    goTo("#/cuentas");
+    await click(button("Cancelar A-0001"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "El cliente se fue");
+    await click(form.getByRole("button", { name: "Cancelar cuenta" }));
+    await screen.findByText("Cuenta A-0001 cancelada");
+    goTo("#/ventas");
+    expect(screen.getByText("Aún no hay ventas cerradas hoy")).toBeDefined();
+    expect(
+      screen.getByRole("list", { name: "Cancelaciones y anulaciones" })
+        .textContent,
+    ).toContain("El cliente se fue");
+  });
+});
