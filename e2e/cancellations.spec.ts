@@ -47,7 +47,11 @@ test("[A] [B] Admin corrige lo enviado a cocina y luego cancela la cuenta", asyn
   await expect(page.getByText("No hay cuentas abiertas")).toBeVisible();
   await section(page, "Cocina");
   await expect(comanda.getByText("Cancelada", { exact: true })).toBeVisible();
-  await expect(comanda.getByRole("button")).toHaveCount(0);
+  await comanda.getByRole("button", { name: "Enterado" }).click();
+  await expect(page.getByText("Sin comandas pendientes")).toBeVisible();
+  await page.reload();
+  await signIn(page, PIN.barra);
+  await expect(page.getByText("Sin comandas pendientes")).toBeVisible();
 });
 
 test("[C] [D] Admin anula una venta y el corte muestra el neto", async ({

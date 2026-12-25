@@ -5,6 +5,7 @@ import { cancelLine, cancelOrder, voidSale } from "./cancellations.ts";
 import { closeSale, closedSales } from "./checkout.ts";
 import {
   PREPARATION_LABELS,
+  acknowledgeCancellation,
   advancePreparation,
   kitchenComandas,
   nextPreparationStatus,
@@ -220,6 +221,52 @@ describe("EVL-125 [A] Cancelar una cuenta abierta", () => {
     expect(retry.commandId).toBe("op-300");
     expect(applyBatch(state, structuredClone(retry))).toEqual(state);
     expect(replay([...batches, structuredClone(retry)])).toEqual(state);
+  });
+
+  const acknowledge =
+    (commandId = "op-320", actor = sofi) =>
+    (state: PosState) =>
+      acknowledgeCancellation(state, meta(commandId, actor, "10:35"), {
+        comandaId: "c-1",
+      });
+
+  it("[A] Cocina confirma una comanda cancelada", () => {
+    const { state: before } = journalOf(
+      save("save", linesOf([latte])),
+      send("c-1"),
+      cancel(),
+    );
+    expect(kitchenComandas(before)).toHaveLength(1);
+
+    const batch = acknowledge()(before);
+    const after = applyBatch(before, batch);
+
+    expect(kitchenComandas(after)).toEqual([]);
+    expect(after.comandas["c-1"]).toMatchObject({
+      status: "cancelled",
+      acknowledged: { at: "2026-11-15T10:35:00.000-06:00", by: sofi },
+    });
+    expect(after.orders).toEqual(before.orders);
+    expect(applyBatch(after, structuredClone(batch))).toEqual(after);
+    expect(rejectionOf(() => acknowledge("op-321")(after))).toBe(
+      "already-acknowledged",
+    );
+  });
+
+  it("only acknowledges cancelled comandas, with any role", () => {
+    const { state } = journalOf(save("save", linesOf([latte])), send("c-1"));
+    expect(rejectionOf(() => acknowledge()(state))).toBe(
+      "comanda-not-cancelled",
+    );
+    expect(rejectionOf(() => acknowledge()(emptyState()))).toBe(
+      "unknown-comanda",
+    );
+    const cancelled = applyBatch(state, cancel()(state));
+    for (const actor of [admin, luis, sofi]) {
+      expect(rejectionOf(() => acknowledge("op", actor)(cancelled))).toBe(
+        "not rejected",
+      );
+    }
   });
 
   it("refuses unknown, charged or meanwhile changed accounts", () => {

@@ -117,6 +117,12 @@ function isFinished(status: PreparationStatus): boolean {
   return status === "served" || status === "cancelled";
 }
 
+export function acknowledgeCancellation(
+  ...args: [PosState, CommandMeta, { comandaId: string }]
+): CommandBatch {
+  throw new Error(`not implemented: ${args.length}`);
+}
+
 export function pendingComandas(state: PosState): Comanda[] {
   return comandasInOrder(state, (comanda) => !isFinished(comanda.status));
 }

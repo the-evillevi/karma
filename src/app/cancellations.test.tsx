@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
+import { cancelOrder } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
 import { sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
@@ -113,8 +114,28 @@ describe("EVL-125 [A] Cancelar una cuenta en pantalla", () => {
     );
     expect(comanda.getByText("Cancelada")).toBeDefined();
     expect(comanda.getByText("Latte")).toBeDefined();
-    expect(comanda.queryByRole("button")).toBeNull();
+    expect(
+      comanda.getAllByRole("button").map((action) => action.textContent),
+    ).toEqual(["Enterado"]);
     expect(screen.getByText("0 comandas pendientes")).toBeDefined();
+  });
+
+  it("[A] Cocina confirma una comanda cancelada", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "mesero",
+      storage: await storageWith(saved, sent, (state) =>
+        cancelOrder(state, meta("cancel", admin, "10:30"), {
+          orderId: "o-1",
+          reason: "El cliente se fue",
+        }),
+      ),
+    });
+    goTo("#/cocina");
+    await click(button("Enterado"));
+    await screen.findByText("Sin comandas pendientes");
+    expect(store.getState().comandas["c-1"].acknowledged?.by.name).toBe(
+      "Mesero",
+    );
   });
 
   it("[A] Sin motivo no se cancela", async () => {

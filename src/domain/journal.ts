@@ -87,6 +87,7 @@ export type PosEvent =
       reason: string;
       comandas: { comandaId: string; quantity: number }[];
     }
+  | { type: "cancellation-acknowledged"; comandaId: string }
   | {
       type: "sale-voided";
       orderId: string;
@@ -158,6 +159,7 @@ export type Comanda = {
   header: OrderHeader;
   lines: ComandaLine[];
   cancelledQuantities: Record<string, number>;
+  acknowledged: { at: string; by: Actor } | null;
   status: PreparationStatus;
   statusHistory: StatusEntry[];
   sentAt: string;
@@ -325,6 +327,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
             header: structuredClone(order.header),
             lines: event.lines,
             cancelledQuantities: {},
+            acknowledged: null,
             status: "queued",
             statusHistory: [{ status: "queued", at: snapshot.at }],
             sentAt: snapshot.at,
@@ -425,6 +428,8 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         }
         break;
       }
+      case "cancellation-acknowledged":
+        throw new Error("not implemented");
       case "sale-voided":
         next.orders = {
           ...next.orders,

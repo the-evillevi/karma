@@ -50,6 +50,8 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "unknown-comanda": "No se encontró la comanda.",
   "comanda-finished": "Esta comanda ya fue entregada.",
   "comanda-cancelled": "Esta comanda está cancelada.",
+  "comanda-not-cancelled": "Esta comanda no está cancelada.",
+  "already-acknowledged": "Esta cancelación ya se confirmó.",
   "invalid-preparation-step": "La comanda cambió; revisa su estado.",
   "pending-balance": "El pago no cubre el total a liquidar.",
   "invalid-tip": "La propina no es válida.",
