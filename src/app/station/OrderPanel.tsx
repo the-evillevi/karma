@@ -1,4 +1,5 @@
 import { CircleAlert, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { formatMXN } from "../../domain/money.ts";
@@ -24,6 +25,14 @@ export function itemCountLabel(count: number): string {
   return count === 1 ? "1 producto" : `${count} productos`;
 }
 
+function detailIds(line: OrderLine, idPrefix: string) {
+  const modifiers =
+    line.modifiers.length > 0 ? `${idPrefix}-${line.lineId}-opciones` : "";
+  const note = line.note !== "" ? `${idPrefix}-${line.lineId}-nota` : "";
+  const all = [modifiers, note].filter((id) => id !== "").join(" ");
+  return { modifiers, note, all: all === "" ? undefined : all };
+}
+
 export function OrderPanel({
   lines,
   taxRateBps,
@@ -39,6 +48,7 @@ export function OrderPanel({
   onCancelSent,
 }: OrderPanelProps) {
   const totals = orderTotals(lines, taxRateBps);
+  const idPrefix = useId();
 
   return (
     <section
@@ -85,7 +95,10 @@ export function OrderPanel({
                     {line.name}
                   </p>
                   {line.modifiers.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
+                    <p
+                      id={detailIds(line, idPrefix).modifiers}
+                      className="text-xs text-muted-foreground"
+                    >
                       {line.modifiers
                         .map((modifier) => modifier.name)
                         .join(" · ")}
@@ -97,7 +110,10 @@ export function OrderPanel({
                     </p>
                   )}
                   {line.note !== "" && (
-                    <p className="text-xs text-foreground italic">
+                    <p
+                      id={detailIds(line, idPrefix).note}
+                      className="text-xs text-foreground italic"
+                    >
                       Nota: {line.note}
                     </p>
                   )}
@@ -140,6 +156,7 @@ export function OrderPanel({
                       variant="ghost"
                       size="sm"
                       aria-label={`Cancelar ${line.name}`}
+                      aria-describedby={detailIds(line, idPrefix).all}
                       disabled={changedElsewhere}
                       onClick={(event) =>
                         onCancelSent(line, event.currentTarget)

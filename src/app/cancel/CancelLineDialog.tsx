@@ -6,11 +6,18 @@ import type { Order } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import {
   changeQuantity,
+  lineDetail,
   lineUnitCents,
   type OrderLine,
 } from "../../domain/order.ts";
 import { usePosState } from "../context.tsx";
-import { loadDraft, storeDraft } from "../draft.ts";
+import {
+  hasUnsavedChanges,
+  loadDraft,
+  storeDraft,
+  useDraft,
+} from "../draft.ts";
+import type { Draft } from "../draft.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
 
@@ -29,6 +36,21 @@ function removeFromDraft(order: Order, lineId: string, quantity: number): void {
     baseVersion: order.version,
     lines: changeQuantity(draft.lines, lineId, -quantity),
   });
+}
+
+const UNSAVED_REMOVALS =
+  "Quitaste partidas sin guardar y la cuenta quedaría vacía. Guarda la cuenta antes de cancelar esta partida.";
+
+function emptiesUnsavedDraft(
+  draft: Draft,
+  order: Order,
+  lineId: string,
+  quantity: number,
+): boolean {
+  return (
+    hasUnsavedChanges(draft, order) &&
+    changeQuantity(draft.lines, lineId, -quantity).length === 0
+  );
 }
 
 function kitchenNotice(quantity: number, unserved: number): string {
@@ -52,9 +74,14 @@ export function CancelLineDialog({
   });
   const unserved = unservedQuantity(usePosState(), order.orderId, line.lineId);
   const sent = order.sentQuantities[line.lineId] ?? 0;
+  const [draft] = useDraft();
+  const emptiesDraft = emptiesUnsavedDraft(draft, order, line.lineId, quantity);
+  const detail = lineDetail(line);
+  const account = `Cuenta ${order.folio} · Enviados a cocina: ${sent}`;
   const what = `${quantity} × ${line.name}`;
 
   function submit() {
+    if (emptiesDraft) return;
     const input = {
       orderId: order.orderId,
       expectedVersion: openedVersion,
@@ -71,11 +98,11 @@ export function CancelLineDialog({
   return (
     <ReasonDialog
       title={`Cancelar ${line.name}`}
-      description={`Cuenta ${order.folio} · Enviados a cocina: ${sent}`}
+      description={detail === "" ? account : `${detail} · ${account}`}
       consequence={`Se descuentan ${formatMXN(lineUnitCents(line) * quantity)} de la cuenta. ${kitchenNotice(quantity, unserved)}`}
       submitLabel={`Cancelar ${what}`}
       busy={busy}
-      failure={failure}
+      failure={emptiesDraft ? UNSAVED_REMOVALS : failure}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

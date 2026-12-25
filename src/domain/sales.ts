@@ -1,7 +1,7 @@
 import type { Cancellation, Order, OrderHeader, PosState } from "./journal.ts";
 import type { PaymentMethod } from "./payment.ts";
-import { closedSales } from "./checkout.ts";
-import { lineTotalCents } from "./order.ts";
+import { PAYMENT_METHOD_LABELS, closedSales } from "./checkout.ts";
+import { lineDetail, lineTotalCents } from "./order.ts";
 
 export type DaySummary = {
   sales: Order[];
@@ -29,7 +29,7 @@ function correctionsOf(order: Order): Correction[] {
       order,
       header,
       what: `${line.quantity} × ${line.name} cancelado`,
-      detail: "not implemented",
+      detail: lineDetail(line),
       amountCents: lineTotalCents(line),
       at,
       by,
@@ -51,13 +51,13 @@ function correctionsOf(order: Order): Correction[] {
     });
   }
   if (order.saleVoid) {
-    const { at, by, reason, amountCents } = order.saleVoid;
+    const { at, by, reason, amountCents, refundMethod } = order.saleVoid;
     corrections.push({
       kind: "sale-voided",
       order,
       header: order.header,
       what: "Venta anulada",
-      detail: "not implemented",
+      detail: `Reembolso: ${PAYMENT_METHOD_LABELS[refundMethod]}`,
       amountCents,
       at,
       by,

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Order, OrderHeader } from "../domain/journal.ts";
+import { trimCustomer } from "../domain/order-header.ts";
 import type { OrderLine } from "../domain/order.ts";
 
 export type Draft = {
@@ -71,7 +72,7 @@ function keepAcrossReloadsIfStorageAllows(draft: Draft): void {
 export function hasUnsavedChanges(draft: Draft, order: Order): boolean {
   if (draft.orderId !== order.orderId) return false;
   const content = ({ header, lines }: Draft | Order) =>
-    JSON.stringify([header, lines]);
+    JSON.stringify([trimCustomer(header), lines]);
   return content(draft) !== content(order);
 }
 

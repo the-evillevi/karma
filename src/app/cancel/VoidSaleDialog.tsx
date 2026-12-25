@@ -17,6 +17,9 @@ type VoidSaleDialogProps = {
 
 const METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
 
+const VOIDED_ELSEWHERE =
+  "Esta venta ya se anuló en otra pantalla. No devuelvas el dinero otra vez.";
+
 function consequence(sale: ClosedSale): string {
   const refund = `Devuelve ${formatMXN(sale.totals.totalCents)} al cliente. La venta y su pago original se conservan.`;
   return sale.tipCents > 0
@@ -42,6 +45,8 @@ export function VoidSaleDialog({
     );
   }
 
+  const voidedElsewhere = order.saleVoid !== null && !busy;
+
   return (
     <ReasonDialog
       title={`Anular venta ${order.folio}`}
@@ -50,6 +55,7 @@ export function VoidSaleDialog({
       submitLabel="Anular venta"
       busy={busy}
       failure={failure}
+      alreadyDone={voidedElsewhere ? VOIDED_ELSEWHERE : undefined}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

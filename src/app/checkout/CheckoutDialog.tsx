@@ -43,6 +43,12 @@ const chipClass =
 const activeChip =
   "border-primary bg-primary font-medium text-primary-foreground";
 
+function closedElsewhere(order: Order): string {
+  return order.sale
+    ? "Esta cuenta ya se cobró en otra pantalla. No la cobres otra vez."
+    : "Esta cuenta se canceló en otra pantalla. No la cobres.";
+}
+
 export function CheckoutDialog({
   order,
   taxRateBps,
@@ -132,6 +138,25 @@ export function CheckoutDialog({
             ),
           ]),
         ].slice(0, 4);
+
+  if (order.status !== "open" && !busy) {
+    return (
+      <Dialog open onOpenChange={(open) => !open && onCancel()}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Cobrar {order.folio}</DialogTitle>
+            <DialogDescription>{headerLabel(order.header)}</DialogDescription>
+          </DialogHeader>
+          <p role="alert" className="text-sm font-medium">
+            {closedElsewhere(order)}
+          </p>
+          <DialogFooter>
+            <Button onClick={onCancel}>Entendido</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>

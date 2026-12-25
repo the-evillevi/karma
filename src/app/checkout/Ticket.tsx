@@ -41,10 +41,15 @@ export function Ticket({ order }: { order: Order }) {
           {headerLabel(order.header)} · Atendió {sale.closedBy.name}
         </p>
         {order.saleVoid && (
-          <p className="font-bold">
-            Venta anulada · {dateOf(order.saleVoid.at)} ·{" "}
-            {timeOfDay(order.saleVoid.at)}
-          </p>
+          <>
+            <p className="font-bold">
+              Venta anulada · {dateOf(order.saleVoid.at)} ·{" "}
+              {timeOfDay(order.saleVoid.at)}
+            </p>
+            <p>
+              {`Reembolso: ${PAYMENT_METHOD_LABELS[order.saleVoid.refundMethod]}`}
+            </p>
+          </>
         )}
       </header>
 

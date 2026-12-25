@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { can } from "../../domain/access.ts";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
-import type { ClosedSale, Order } from "../../domain/journal.ts";
+import type { ClosedSale } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import type { PaymentMethod } from "../../domain/payment.ts";
@@ -36,7 +36,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const state = usePosState();
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<{
-    order: Order;
+    orderId: string;
     sale: ClosedSale;
     returnFocus: HTMLElement;
   } | null>(null);
@@ -126,7 +126,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                       aria-label={`Anular ${order.folio}`}
                       onClick={(event) =>
                         setVoiding({
-                          order,
+                          orderId: order.orderId,
                           sale,
                           returnFocus: event.currentTarget,
                         })
@@ -160,6 +160,11 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                   <p className="text-sm font-medium">
                     {correction.order.folio} · {correction.what}
                   </p>
+                  {correction.detail !== "" && (
+                    <p className="text-sm break-words text-muted-foreground">
+                      {correction.detail}
+                    </p>
+                  )}
                   <p className="text-sm break-words">{correction.reason}</p>
                   <p className="text-xs text-muted-foreground">
                     {timeOfDay(correction.at)} · {correction.by.name} ·{" "}
@@ -176,7 +181,12 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
       )}
 
       {voiding && (
-        <VoidSaleDialog {...voiding} onClose={() => setVoiding(null)} />
+        <VoidSaleDialog
+          order={state.orders[voiding.orderId]}
+          sale={voiding.sale}
+          returnFocus={voiding.returnFocus}
+          onClose={() => setVoiding(null)}
+        />
       )}
 
       {ticketId && (

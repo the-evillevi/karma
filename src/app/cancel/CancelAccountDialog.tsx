@@ -10,6 +10,7 @@ import {
   hasUnsavedChanges,
   loadDraft,
   storeDraft,
+  useDraft,
 } from "../draft.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
@@ -33,16 +34,19 @@ export function CancelAccountDialog({
   const [openedVersion] = useState(order.version);
   const [reason, setReason] = useState("");
   const { failure, busy, save } = useGuardedSave(() => {
-    const draft = loadDraft();
-    if (draft.orderId === order.orderId && !hasUnsavedChanges(draft, order)) {
+    const latest = loadDraft();
+    if (latest.orderId === order.orderId && !hasUnsavedChanges(latest, order)) {
       storeDraft(EMPTY_DRAFT);
     }
     onClose();
     onCancelled?.();
   });
+  const [draft] = useDraft();
+  const unsaved = hasUnsavedChanges(draft, order);
   const { totalCents } = orderTotals(order.lines, catalog.taxRateBps);
 
   function submit() {
+    if (unsaved) return;
     const input = {
       orderId: order.orderId,
       expectedVersion: openedVersion,
@@ -61,7 +65,7 @@ export function CancelAccountDialog({
       consequence="La cuenta ya no se podrá cobrar y cocina verá canceladas sus comandas pendientes. No se puede deshacer."
       submitLabel="Cancelar cuenta"
       busy={busy}
-      failure={failure}
+      failure={unsaved ? UNSAVED_CHANGES : failure}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

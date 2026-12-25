@@ -57,6 +57,12 @@ export function lineTotalCents(line: OrderLine): number {
   return lineUnitCents(line) * line.quantity;
 }
 
+export function lineDetail(line: OrderLine): string {
+  const details = line.modifiers.map((modifier) => modifier.name);
+  if (line.note !== "") details.push(`Nota: ${line.note}`);
+  return details.join(" · ");
+}
+
 function modifierKey(modifiers: readonly LineModifier[]): string {
   const pairs = new Set(
     modifiers.map(({ groupId, optionId }) =>
