@@ -421,7 +421,9 @@ export function TicketDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[95dvh] flex-col gap-4 overflow-hidden sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Venta {order.folio} cobrada</DialogTitle>
+          <DialogTitle>
+            Venta {order.folio} {order.saleVoid ? "anulada" : "cobrada"}
+          </DialogTitle>
           <DialogDescription>
             El ticket se muestra en pantalla; la impresión llega después del
             piloto.

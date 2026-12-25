@@ -1,13 +1,17 @@
+import { Ban } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { can } from "../../domain/access.ts";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
-import type { Order } from "../../domain/journal.ts";
+import type { ClosedSale, Order } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import type { PaymentMethod } from "../../domain/payment.ts";
 import { daySummary } from "../../domain/sales.ts";
+import { VoidSaleDialog } from "../cancel/VoidSaleDialog.tsx";
 import { localIso, timeOfDay } from "../clock.ts";
-import { usePosState } from "../context.tsx";
+import { usePosState, useSession } from "../context.tsx";
 import { TicketDialog } from "./Station.tsx";
 
 const METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
@@ -24,6 +28,13 @@ function Tile({ label, value }: { label: string; value: string }) {
 export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const state = usePosState();
   const [ticket, setTicket] = useState<Order | null>(null);
+  const [voiding, setVoiding] = useState<{
+    order: Order;
+    sale: ClosedSale;
+    returnFocus: HTMLElement;
+  } | null>(null);
+  const { user } = useSession();
+  const mayVoid = user ? can(user.role, "cancel") : false;
   const summary = daySummary(state, today);
 
   return (
@@ -69,7 +80,13 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                       ` · propina ${formatMXN(sale.tipCents)}`}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  {order.saleVoid && (
+                    <Badge variant="danger">
+                      <Ban aria-hidden="true" />
+                      <span>Anulada</span>
+                    </Badge>
+                  )}
                   <p className="text-base font-medium tabular-nums">
                     {formatMXN(sale.totals.totalCents)}
                   </p>
@@ -81,11 +98,31 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                   >
                     Ver ticket
                   </Button>
+                  {mayVoid && !order.saleVoid && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Anular ${order.folio}`}
+                      onClick={(event) =>
+                        setVoiding({
+                          order,
+                          sale,
+                          returnFocus: event.currentTarget,
+                        })
+                      }
+                    >
+                      Anular
+                    </Button>
+                  )}
                 </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {voiding && (
+        <VoidSaleDialog {...voiding} onClose={() => setVoiding(null)} />
       )}
 
       {ticket && (

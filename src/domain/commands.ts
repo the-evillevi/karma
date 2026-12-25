@@ -76,7 +76,9 @@ export class CommandRejectedError extends Error {
 
 export function requireNotVoid(order: Order): void {
   if (order.status === "void") {
-    throw new CommandRejectedError("order-cancelled");
+    throw new CommandRejectedError(
+      order.saleVoid ? "sale-voided" : "order-cancelled",
+    );
   }
 }
 

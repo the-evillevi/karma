@@ -1,6 +1,10 @@
 import { can } from "./access.ts";
 import { PREPARATION_STEPS, pendingComandas } from "./comanda.ts";
-import { CommandRejectedError, requireOpen } from "./commands.ts";
+import {
+  CommandRejectedError,
+  requireNotVoid,
+  requireOpen,
+} from "./commands.ts";
 import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
 import { quantityOf, remainingQuantity } from "./journal.ts";
 import { changeQuantity } from "./order.ts";
@@ -52,9 +56,28 @@ export type VoidSaleInput = {
 };
 
 export function voidSale(
-  ...args: [PosState, CommandMeta, VoidSaleInput]
+  state: PosState,
+  meta: CommandMeta,
+  input: VoidSaleInput,
 ): CommandBatch {
-  throw new Error(`not implemented: ${args.length}`);
+  requireCancelPermission(meta);
+  const order = findOrder(state, input.orderId);
+  requireNotVoid(order);
+  if (!order.sale) throw new CommandRejectedError("sale-not-closed");
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [
+      {
+        type: "sale-voided",
+        orderId: input.orderId,
+        paymentId: order.sale.paymentId,
+        amountCents: order.sale.totals.totalCents,
+        refundMethod: input.refundMethod,
+        reason: requireReason(input.reason),
+      },
+    ],
+  };
 }
 
 export function cancelLine(

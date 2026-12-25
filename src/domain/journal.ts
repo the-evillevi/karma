@@ -426,7 +426,22 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         break;
       }
       case "sale-voided":
-        throw new Error("not implemented");
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...next.orders[event.orderId],
+            status: "void",
+            saleVoid: {
+              at: snapshot.at,
+              by: snapshot.actor,
+              reason: event.reason,
+              paymentId: event.paymentId,
+              amountCents: event.amountCents,
+              refundMethod: event.refundMethod,
+            },
+          },
+        };
+        break;
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

@@ -40,6 +40,12 @@ export function Ticket({ order }: { order: Order }) {
         <p>
           {headerLabel(order.header)} · Atendió {sale.closedBy.name}
         </p>
+        {order.saleVoid && (
+          <p className="font-bold">
+            Venta anulada · {dateOf(order.saleVoid.at)} ·{" "}
+            {timeOfDay(order.saleVoid.at)}
+          </p>
+        )}
       </header>
 
       <ul className="flex flex-col gap-2 border-y border-dashed border-border py-3">
