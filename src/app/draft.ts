@@ -42,18 +42,41 @@ function isDraft(value: unknown): value is Draft {
 }
 
 let cached: Draft | null = null;
+let lastStoredText: string | null = null;
 const listeners = new Set<() => void>();
+
+function readStoredText(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function parseDraft(text: string | null): Draft {
+  try {
+    const parsed: unknown = text ? JSON.parse(text) : null;
+    return isDraft(parsed) ? parsed : EMPTY_DRAFT;
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
 
 export function loadDraft(): Draft {
   if (cached) return cached;
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    const parsed: unknown = stored ? JSON.parse(stored) : null;
-    cached = isDraft(parsed) ? parsed : EMPTY_DRAFT;
-  } catch {
-    cached = EMPTY_DRAFT;
-  }
+  lastStoredText = readStoredText();
+  cached = parseDraft(lastStoredText);
   return cached;
+}
+
+export function loadLatestDraft(): Draft {
+  if (readStoredText() !== lastStoredText) forgetCachedDraft();
+  return loadDraft();
+}
+
+function forgetCachedDraft(): void {
+  cached = null;
+  for (const listener of listeners) listener();
 }
 
 export function storeDraft(draft: Draft): void {
@@ -64,7 +87,9 @@ export function storeDraft(draft: Draft): void {
 
 function keepAcrossReloadsIfStorageAllows(draft: Draft): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+    const text = JSON.stringify(draft);
+    window.localStorage.setItem(STORAGE_KEY, text);
+    lastStoredText = text;
   } catch {
     return;
   }
@@ -120,13 +145,18 @@ export function requireNoConflict(conflict: DraftConflict | null): void {
   if (conflict) throw new DraftConflictError(conflict);
 }
 
+function alreadyIncludes(draft: Draft, order: Order): boolean {
+  return draft.baseVersion !== null && draft.baseVersion >= order.version;
+}
+
 export function removeCancelledLine(
   order: Order,
   lineId: string,
   quantity: number,
 ): void {
-  const draft = loadDraft();
+  const draft = loadLatestDraft();
   if (draft.orderId !== order.orderId) return;
+  if (alreadyIncludes(draft, order)) return;
   const captured = draft.lines.some((line) => line.lineId === lineId);
   storeDraft({
     ...draft,
@@ -143,8 +173,7 @@ export function resetDraftCache(): void {
 
 function followDraftWrittenByAnotherTab(event: StorageEvent): void {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
-  cached = null;
-  for (const listener of listeners) listener();
+  forgetCachedDraft();
 }
 
 window.addEventListener("storage", followDraftWrittenByAnotherTab);

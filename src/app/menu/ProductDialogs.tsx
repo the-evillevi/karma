@@ -66,7 +66,7 @@ export function useGuardedSave(onSaved: (after: PosState) => void) {
     }
   }
 
-  return { failure, busy, save };
+  return { failure, busy, save, clearFailure: () => setFailure("") };
 }
 
 export const nativeSelectClass = cn(

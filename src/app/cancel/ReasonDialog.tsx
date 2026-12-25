@@ -24,6 +24,7 @@ type ReasonDialogProps = {
   reason: string;
   returnFocus: HTMLElement;
   onReasonChange: (reason: string) => void;
+  onEdit: () => void;
   onClose: () => void;
   onSubmit: () => void;
   children?: ReactNode;
@@ -43,6 +44,7 @@ export function ReasonDialog({
   reason,
   returnFocus,
   onReasonChange,
+  onEdit,
   onClose,
   onSubmit,
   children,
@@ -73,15 +75,20 @@ export function ReasonDialog({
           {!alreadyDone && (
             <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-1">
               <p className="text-sm">{consequence}</p>
-              {children}
-              <Field id={REASON_ID} label="Motivo">
-                <Textarea
-                  id={REASON_ID}
-                  value={reason}
-                  aria-describedby={problem === "" ? undefined : FAILURE_ID}
-                  onChange={(event) => onReasonChange(event.target.value)}
-                />
-              </Field>
+              <fieldset disabled={busy} className="contents">
+                {children}
+                <Field id={REASON_ID} label="Motivo">
+                  <Textarea
+                    id={REASON_ID}
+                    value={reason}
+                    aria-describedby={problem === "" ? undefined : FAILURE_ID}
+                    onChange={(event) => {
+                      onReasonChange(event.target.value);
+                      onEdit();
+                    }}
+                  />
+                </Field>
+              </fieldset>
             </div>
           )}
           {problem !== "" && (

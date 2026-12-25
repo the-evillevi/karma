@@ -12,7 +12,7 @@ import {
 import { usePosState } from "../context.tsx";
 import {
   lineConflict,
-  loadDraft,
+  loadLatestDraft,
   removeCancelledLine,
   requireNoConflict,
   useDraft,
@@ -44,7 +44,7 @@ export function CancelLineDialog({
   const [opened] = useState(order);
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState("");
-  const { failure, busy, save } = useGuardedSave((after) => {
+  const { failure, busy, save, clearFailure } = useGuardedSave((after) => {
     removeCancelledLine(after.orders[opened.orderId], line.lineId, quantity);
     onClose();
   });
@@ -57,6 +57,11 @@ export function CancelLineDialog({
   const account = `Cuenta ${opened.folio} · Enviados a cocina: ${sent}`;
   const what = `${quantity} × ${line.name}`;
 
+  function chooseQuantity(next: number) {
+    setQuantity(next);
+    clearFailure();
+  }
+
   function submit() {
     if (conflict) return;
     const input = {
@@ -68,7 +73,7 @@ export function CancelLineDialog({
     };
     void save((state, meta) => {
       requireNoConflict(
-        lineConflict(loadDraft(), opened, line.lineId, quantity),
+        lineConflict(loadLatestDraft(), opened, line.lineId, quantity),
       );
       return cancelLine(state, meta, input);
     }, `${what} cancelado de ${opened.folio}`);
@@ -86,6 +91,7 @@ export function CancelLineDialog({
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}
+      onEdit={clearFailure}
       onClose={onClose}
       onSubmit={submit}
     >
@@ -100,7 +106,7 @@ export function CancelLineDialog({
             size="icon"
             aria-label="Cancelar uno menos"
             disabled={quantity <= 1}
-            onClick={() => setQuantity(quantity - 1)}
+            onClick={() => chooseQuantity(quantity - 1)}
           >
             <Minus />
           </Button>
@@ -116,7 +122,7 @@ export function CancelLineDialog({
             size="icon"
             aria-label="Cancelar uno más"
             disabled={quantity >= sent}
-            onClick={() => setQuantity(quantity + 1)}
+            onClick={() => chooseQuantity(quantity + 1)}
           >
             <Plus />
           </Button>

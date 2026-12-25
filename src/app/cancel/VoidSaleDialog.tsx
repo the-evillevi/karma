@@ -35,7 +35,7 @@ export function VoidSaleDialog({
 }: VoidSaleDialogProps) {
   const [refundMethod, setRefundMethod] = useState(sale.settlement.method);
   const [reason, setReason] = useState("");
-  const { failure, busy, save } = useGuardedSave(onClose);
+  const { failure, busy, save, clearFailure } = useGuardedSave(onClose);
 
   function submit() {
     const input = { orderId: order.orderId, refundMethod, reason };
@@ -59,6 +59,7 @@ export function VoidSaleDialog({
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}
+      onEdit={clearFailure}
       onClose={onClose}
       onSubmit={submit}
     >

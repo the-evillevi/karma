@@ -9,7 +9,7 @@ import {
   EMPTY_DRAFT,
   accountConflict,
   hasUnsavedChanges,
-  loadDraft,
+  loadLatestDraft,
   requireNoConflict,
   storeDraft,
   useDraft,
@@ -34,8 +34,8 @@ export function CancelAccountDialog({
 }: CancelAccountDialogProps) {
   const [opened] = useState(order);
   const [reason, setReason] = useState("");
-  const { failure, busy, save } = useGuardedSave(() => {
-    const latest = loadDraft();
+  const { failure, busy, save, clearFailure } = useGuardedSave(() => {
+    const latest = loadLatestDraft();
     if (
       latest.orderId === opened.orderId &&
       !hasUnsavedChanges(latest, opened)
@@ -57,7 +57,7 @@ export function CancelAccountDialog({
       reason,
     };
     void save((state, meta) => {
-      requireNoConflict(accountConflict(loadDraft(), opened));
+      requireNoConflict(accountConflict(loadLatestDraft(), opened));
       return cancelOrder(state, meta, input);
     }, `Cuenta ${opened.folio} cancelada`);
   }
@@ -74,6 +74,7 @@ export function CancelAccountDialog({
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}
+      onEdit={clearFailure}
       onClose={onClose}
       onSubmit={submit}
     />
