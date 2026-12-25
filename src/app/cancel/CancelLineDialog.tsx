@@ -10,13 +10,7 @@ import {
   type OrderLine,
 } from "../../domain/order.ts";
 import { usePosState } from "../context.tsx";
-import {
-  lineConflict,
-  loadLatestDraft,
-  removeCancelledLine,
-  requireNoConflict,
-  useDraft,
-} from "../draft.ts";
+import { lineConflict, removeCancelledLine, useDraft } from "../draft.ts";
 import { draftConflictMessage } from "../errors.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
@@ -73,12 +67,10 @@ export function CancelLineDialog({
       quantity,
       reason,
     };
-    void save((state, meta) => {
-      requireNoConflict(
-        lineConflict(loadLatestDraft(), order, line.lineId, quantity),
-      );
-      return cancelLine(state, meta, input);
-    }, `${what} cancelado de ${order.folio}`);
+    void save(
+      (state, meta) => cancelLine(state, meta, input),
+      `${what} cancelado de ${order.folio}`,
+    );
   }
 
   return (
