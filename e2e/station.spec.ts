@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { PIN, addProduct, order, signIn } from "./helpers.ts";
 
-test("la estación conserva la orden en captura al recargar", async ({
-  page,
-}) => {
+test("[A] Recargar conserva la orden en captura", async ({ page }) => {
   await page.goto("/");
   await signIn(page, PIN.barra);
   await addProduct(page, "Coca Cola");
