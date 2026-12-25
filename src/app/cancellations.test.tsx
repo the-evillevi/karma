@@ -815,7 +815,6 @@ describe("Correcciones de la revisión de EVL-125", () => {
     await openAccount();
     const [line] = loadDraft().lines;
     await click(button("Cancelar Latte"));
-    await cancelInAnotherTab(storage, line.lineId, 1);
     act(() =>
       storeDraft({
         ...loadDraft(),
@@ -823,6 +822,8 @@ describe("Correcciones de la revisión de EVL-125", () => {
         lines: [{ ...line, quantity: 1 }],
       }),
     );
+    expect(screen.queryByRole("alert")).toBeNull();
+    await cancelInAnotherTab(storage, line.lineId, 1);
     await expectOnlyTheNotice(REVIEW_THE_ACCOUNT);
   });
 

@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { Order, OrderHeader } from "../domain/journal.ts";
 import { trimCustomer } from "../domain/order-header.ts";
+import { changeQuantity, isEmptyWithout } from "../domain/order.ts";
 import type { OrderLine } from "../domain/order.ts";
 
 export type Draft = {
@@ -74,6 +75,66 @@ export function hasUnsavedChanges(draft: Draft, order: Order): boolean {
   const content = ({ header, lines }: Draft | Order) =>
     JSON.stringify([trimCustomer(header), lines]);
   return content(draft) !== content(order);
+}
+
+export type DraftConflict =
+  "unsaved-changes" | "unsaved-removals" | "unsaved-additions";
+
+export class DraftConflictError extends Error {
+  readonly conflict: DraftConflict;
+
+  constructor(conflict: DraftConflict) {
+    super(`The draft is not saved: ${conflict}`);
+    this.name = "DraftConflictError";
+    this.conflict = conflict;
+  }
+}
+
+function followsNewerVersion(draft: Draft, order: Order): boolean {
+  return draft.baseVersion !== null && draft.baseVersion > order.version;
+}
+
+export function accountConflict(
+  draft: Draft,
+  order: Order,
+): DraftConflict | null {
+  if (followsNewerVersion(draft, order)) return null;
+  return hasUnsavedChanges(draft, order) ? "unsaved-changes" : null;
+}
+
+export function lineConflict(
+  draft: Draft,
+  order: Order,
+  lineId: string,
+  quantity: number,
+): DraftConflict | null {
+  if (followsNewerVersion(draft, order)) return null;
+  if (!hasUnsavedChanges(draft, order)) return null;
+  const emptiesDraft = isEmptyWithout(draft.lines, lineId, quantity);
+  const emptiesOrder = isEmptyWithout(order.lines, lineId, quantity);
+  if (emptiesDraft === emptiesOrder) return null;
+  return emptiesDraft ? "unsaved-removals" : "unsaved-additions";
+}
+
+export function requireNoConflict(conflict: DraftConflict | null): void {
+  if (conflict) throw new DraftConflictError(conflict);
+}
+
+export function removeCancelledLine(
+  order: Order,
+  lineId: string,
+  quantity: number,
+): void {
+  const draft = loadDraft();
+  if (draft.orderId !== order.orderId) return;
+  const captured = draft.lines.some((line) => line.lineId === lineId);
+  storeDraft({
+    ...draft,
+    baseVersion: order.version,
+    lines: captured
+      ? changeQuantity(draft.lines, lineId, -quantity)
+      : draft.lines,
+  });
 }
 
 export function resetDraftCache(): void {

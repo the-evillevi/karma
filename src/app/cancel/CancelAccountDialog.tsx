@@ -7,16 +7,17 @@ import { orderTotals } from "../../domain/order.ts";
 import { catalog } from "../catalog.ts";
 import {
   EMPTY_DRAFT,
+  accountConflict,
   hasUnsavedChanges,
   loadDraft,
+  requireNoConflict,
   storeDraft,
   useDraft,
 } from "../draft.ts";
+import { draftConflictMessage } from "../errors.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
-
-export const UNSAVED_CHANGES =
-  "Esta cuenta tiene cambios sin guardar. Guárdala o deja de editarla antes de cancelarla.";
+import { changedInAnotherTab } from "./changed.ts";
 
 type CancelAccountDialogProps = {
   order: Order;
@@ -31,41 +32,45 @@ export function CancelAccountDialog({
   onClose,
   onCancelled,
 }: CancelAccountDialogProps) {
-  const [openedVersion] = useState(order.version);
+  const [opened] = useState(order);
   const [reason, setReason] = useState("");
   const { failure, busy, save } = useGuardedSave(() => {
     const latest = loadDraft();
-    if (latest.orderId === order.orderId && !hasUnsavedChanges(latest, order)) {
+    if (
+      latest.orderId === opened.orderId &&
+      !hasUnsavedChanges(latest, opened)
+    ) {
       storeDraft(EMPTY_DRAFT);
     }
     onClose();
     onCancelled?.();
   });
   const [draft] = useDraft();
-  const unsaved = hasUnsavedChanges(draft, order);
-  const { totalCents } = orderTotals(order.lines, catalog.taxRateBps);
+  const conflict = accountConflict(draft, opened);
+  const { totalCents } = orderTotals(opened.lines, catalog.taxRateBps);
 
   function submit() {
-    if (unsaved) return;
+    if (conflict) return;
     const input = {
-      orderId: order.orderId,
-      expectedVersion: openedVersion,
+      orderId: opened.orderId,
+      expectedVersion: opened.version,
       reason,
     };
-    void save(
-      (state, meta) => cancelOrder(state, meta, input),
-      `Cuenta ${order.folio} cancelada`,
-    );
+    void save((state, meta) => {
+      requireNoConflict(accountConflict(loadDraft(), opened));
+      return cancelOrder(state, meta, input);
+    }, `Cuenta ${opened.folio} cancelada`);
   }
 
   return (
     <ReasonDialog
-      title={`Cancelar cuenta ${order.folio}`}
-      description={`${headerLabel(order.header)} · ${formatMXN(totalCents)}`}
+      title={`Cancelar cuenta ${opened.folio}`}
+      description={`${headerLabel(opened.header)} · ${formatMXN(totalCents)}`}
       consequence="La cuenta ya no se podrá cobrar y cocina verá canceladas sus comandas pendientes. No se puede deshacer."
       submitLabel="Cancelar cuenta"
       busy={busy}
-      failure={unsaved ? UNSAVED_CHANGES : failure}
+      failure={conflict ? draftConflictMessage(conflict) : failure}
+      alreadyDone={busy ? undefined : changedInAnotherTab(opened, order)}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

@@ -4,6 +4,8 @@ import { CUSTOMER_FIELD_LABELS } from "../domain/order-header.ts";
 import type { CustomerField } from "../domain/order-header.ts";
 import { OrderError } from "../domain/order.ts";
 import { PaymentRejectedError } from "../domain/payment.ts";
+import { DraftConflictError } from "./draft.ts";
+import type { DraftConflict } from "./draft.ts";
 
 const ARTICLES: Record<CustomerField, string> = {
   name: "el",
@@ -78,6 +80,19 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "repeated-group": "Un grupo solo se puede asignar una vez.",
 };
 
+const DRAFT_CONFLICTS: Record<DraftConflict, string> = {
+  "unsaved-changes":
+    "Esta cuenta tiene cambios sin guardar. Guárdala o deja de editarla antes de cancelarla.",
+  "unsaved-removals":
+    "Quitaste partidas sin guardar y la cuenta quedaría vacía. Guarda la cuenta antes de cancelar esta partida.",
+  "unsaved-additions":
+    "Hay productos nuevos sin guardar. Guarda la cuenta antes de cancelar esta partida.",
+};
+
+export function draftConflictMessage(conflict: DraftConflict): string {
+  return DRAFT_CONFLICTS[conflict];
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof CommandRejectedError) {
     if (error.reason === "missing-customer-data") {
@@ -92,6 +107,9 @@ export function errorMessage(error: unknown): string {
     return error.reason === "only-cash-gives-change"
       ? "Sólo el efectivo puede exceder el total; con tarjeta o transferencia cobra el importe exacto."
       : "Captura un importe mayor a $0.00.";
+  }
+  if (error instanceof DraftConflictError) {
+    return draftConflictMessage(error.conflict);
   }
   if (error instanceof StorageWriteError) {
     return "No se pudo guardar en este dispositivo. La operación no se registró; intenta de nuevo.";

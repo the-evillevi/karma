@@ -35,22 +35,14 @@ import {
 } from "../../domain/order.ts";
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
 import { tableNumbers } from "../../domain/tables.ts";
-import {
-  CancelAccountDialog,
-  UNSAVED_CHANGES,
-} from "../cancel/CancelAccountDialog.tsx";
+import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
 import { CancelLineDialog } from "../cancel/CancelLineDialog.tsx";
 import { CheckoutDialog } from "../checkout/CheckoutDialog.tsx";
 import { Ticket } from "../checkout/Ticket.tsx";
 import { useCommand, useMenu, usePosState, useSession } from "../context.tsx";
-import {
-  EMPTY_DRAFT,
-  hasUnsavedChanges,
-  loadDraft,
-  useDraft,
-} from "../draft.ts";
+import { EMPTY_DRAFT, accountConflict, loadDraft, useDraft } from "../draft.ts";
 import type { Draft } from "../draft.ts";
-import { errorMessage } from "../errors.ts";
+import { draftConflictMessage, errorMessage } from "../errors.ts";
 import { newId } from "../ids.ts";
 import { AccountBar } from "../station/AccountBar.tsx";
 import { HeaderEditor } from "../station/HeaderEditor.tsx";
@@ -99,7 +91,7 @@ export function Station() {
     returnFocus: HTMLElement;
   } | null>(null);
   const [cancellingLine, setCancellingLine] = useState<{
-    order: Order;
+    orderId: string;
     line: OrderLine;
     returnFocus: HTMLElement;
   } | null>(null);
@@ -232,8 +224,9 @@ export function Station() {
   }
 
   function startCancelling(order: Order, returnFocus: HTMLElement) {
-    if (hasUnsavedChanges(draft, order)) {
-      toast.error(UNSAVED_CHANGES);
+    const conflict = accountConflict(draft, order);
+    if (conflict) {
+      toast.error(draftConflictMessage(conflict));
       return;
     }
     setCancelling({ orderId: order.orderId, returnFocus });
@@ -320,7 +313,7 @@ export function Station() {
       onCancelSent={
         mayCancel && account?.status === "open"
           ? (line, returnFocus) =>
-              setCancellingLine({ order: account, line, returnFocus })
+              setCancellingLine({ orderId: account.orderId, line, returnFocus })
           : undefined
       }
     />
@@ -409,7 +402,9 @@ export function Station() {
 
       {cancellingLine && (
         <CancelLineDialog
-          {...cancellingLine}
+          order={state.orders[cancellingLine.orderId]}
+          line={cancellingLine.line}
+          returnFocus={cancellingLine.returnFocus}
           onClose={() => setCancellingLine(null)}
         />
       )}

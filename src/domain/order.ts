@@ -133,6 +133,16 @@ export function changeQuantity(
   });
 }
 
+export function isEmptyWithout(
+  lines: readonly OrderLine[],
+  lineId: string,
+  quantity: number,
+): boolean {
+  return lines.every(
+    (line) => line.lineId === lineId && line.quantity <= quantity,
+  );
+}
+
 export function removeLine(
   lines: readonly OrderLine[],
   lineId: string,

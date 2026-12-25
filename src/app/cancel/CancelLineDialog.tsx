@@ -5,21 +5,22 @@ import { cancelLine, unservedQuantity } from "../../domain/cancellations.ts";
 import type { Order } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import {
-  changeQuantity,
   lineDetail,
-  lineUnitCents,
+  lineTotalCents,
   type OrderLine,
 } from "../../domain/order.ts";
 import { usePosState } from "../context.tsx";
 import {
-  hasUnsavedChanges,
+  lineConflict,
   loadDraft,
-  storeDraft,
+  removeCancelledLine,
+  requireNoConflict,
   useDraft,
 } from "../draft.ts";
-import type { Draft } from "../draft.ts";
+import { draftConflictMessage } from "../errors.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
+import { changedInAnotherTab } from "./changed.ts";
 
 type CancelLineDialogProps = {
   order: Order;
@@ -27,31 +28,6 @@ type CancelLineDialogProps = {
   returnFocus: HTMLElement;
   onClose: () => void;
 };
-
-function removeFromDraft(order: Order, lineId: string, quantity: number): void {
-  const draft = loadDraft();
-  if (draft.orderId !== order.orderId) return;
-  storeDraft({
-    ...draft,
-    baseVersion: order.version,
-    lines: changeQuantity(draft.lines, lineId, -quantity),
-  });
-}
-
-const UNSAVED_REMOVALS =
-  "Quitaste partidas sin guardar y la cuenta quedaría vacía. Guarda la cuenta antes de cancelar esta partida.";
-
-function emptiesUnsavedDraft(
-  draft: Draft,
-  order: Order,
-  lineId: string,
-  quantity: number,
-): boolean {
-  return (
-    hasUnsavedChanges(draft, order) &&
-    changeQuantity(draft.lines, lineId, -quantity).length === 0
-  );
-}
 
 function kitchenNotice(quantity: number, unserved: number): string {
   if (unserved === 0) return "Ya se entregó, así que cocina no recibe aviso.";
@@ -65,44 +41,48 @@ export function CancelLineDialog({
   returnFocus,
   onClose,
 }: CancelLineDialogProps) {
-  const [openedVersion] = useState(order.version);
+  const [opened] = useState(order);
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState("");
   const { failure, busy, save } = useGuardedSave((after) => {
-    removeFromDraft(after.orders[order.orderId], line.lineId, quantity);
+    removeCancelledLine(after.orders[opened.orderId], line.lineId, quantity);
     onClose();
   });
-  const unserved = unservedQuantity(usePosState(), order.orderId, line.lineId);
-  const sent = order.sentQuantities[line.lineId] ?? 0;
+  const unserved = unservedQuantity(usePosState(), opened.orderId, line.lineId);
+  const sent = opened.sentQuantities[line.lineId] ?? 0;
   const [draft] = useDraft();
-  const emptiesDraft = emptiesUnsavedDraft(draft, order, line.lineId, quantity);
+  const conflict = lineConflict(draft, opened, line.lineId, quantity);
+  const cancelledCents = lineTotalCents({ ...line, quantity });
   const detail = lineDetail(line);
-  const account = `Cuenta ${order.folio} · Enviados a cocina: ${sent}`;
+  const account = `Cuenta ${opened.folio} · Enviados a cocina: ${sent}`;
   const what = `${quantity} × ${line.name}`;
 
   function submit() {
-    if (emptiesDraft) return;
+    if (conflict) return;
     const input = {
-      orderId: order.orderId,
-      expectedVersion: openedVersion,
+      orderId: opened.orderId,
+      expectedVersion: opened.version,
       lineId: line.lineId,
       quantity,
       reason,
     };
-    void save(
-      (state, meta) => cancelLine(state, meta, input),
-      `${what} cancelado de ${order.folio}`,
-    );
+    void save((state, meta) => {
+      requireNoConflict(
+        lineConflict(loadDraft(), opened, line.lineId, quantity),
+      );
+      return cancelLine(state, meta, input);
+    }, `${what} cancelado de ${opened.folio}`);
   }
 
   return (
     <ReasonDialog
       title={`Cancelar ${line.name}`}
       description={detail === "" ? account : `${detail} · ${account}`}
-      consequence={`Se descuentan ${formatMXN(lineUnitCents(line) * quantity)} de la cuenta. ${kitchenNotice(quantity, unserved)}`}
+      consequence={`Se descuentan ${formatMXN(cancelledCents)} de la cuenta. ${kitchenNotice(quantity, unserved)}`}
       submitLabel={`Cancelar ${what}`}
       busy={busy}
-      failure={emptiesDraft ? UNSAVED_REMOVALS : failure}
+      failure={conflict ? draftConflictMessage(conflict) : failure}
+      alreadyDone={busy ? undefined : changedInAnotherTab(opened, order)}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

@@ -7,15 +7,12 @@ import { accountSummary, openOrders } from "../../domain/accounts.ts";
 import { hasUnsentLines } from "../../domain/comanda.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { configureTables } from "../../domain/tables.ts";
-import {
-  CancelAccountDialog,
-  UNSAVED_CHANGES,
-} from "../cancel/CancelAccountDialog.tsx";
+import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
 import { catalog } from "../catalog.ts";
 import { timeOfDay } from "../clock.ts";
 import { useCommand, usePosState, useSession } from "../context.tsx";
-import { hasUnsavedChanges, useDraft } from "../draft.ts";
-import { errorMessage } from "../errors.ts";
+import { accountConflict, useDraft } from "../draft.ts";
+import { draftConflictMessage, errorMessage } from "../errors.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { itemCountLabel } from "../station/OrderPanel.tsx";
@@ -52,8 +49,9 @@ export function Accounts() {
   }
 
   function startCancelling(orderId: string, returnFocus: HTMLElement) {
-    if (hasUnsavedChanges(draft, state.orders[orderId])) {
-      toast.error(UNSAVED_CHANGES);
+    const conflict = accountConflict(draft, state.orders[orderId]);
+    if (conflict) {
+      toast.error(draftConflictMessage(conflict));
       return;
     }
     setCancelling({ orderId, returnFocus });

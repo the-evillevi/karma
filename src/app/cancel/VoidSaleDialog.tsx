@@ -21,7 +21,7 @@ const VOIDED_ELSEWHERE =
   "Esta venta ya se anuló en otra pantalla. No devuelvas el dinero otra vez.";
 
 function consequence(sale: ClosedSale): string {
-  const refund = `Devuelve ${formatMXN(sale.totals.totalCents)} al cliente. La venta y su pago original se conservan.`;
+  const refund = `Se anula la venta por ${formatMXN(sale.totals.totalCents)}. La venta y su pago original se conservan. No devuelvas el dinero hasta ver la confirmación.`;
   return sale.tipCents > 0
     ? `${refund} La propina de ${formatMXN(sale.tipCents)} no se devuelve.`
     : refund;
@@ -41,7 +41,7 @@ export function VoidSaleDialog({
     const input = { orderId: order.orderId, refundMethod, reason };
     void save(
       (state, meta) => voidSale(state, meta, input),
-      `Venta ${order.folio} anulada`,
+      `Venta ${order.folio} anulada. Devuelve ${formatMXN(sale.totals.totalCents)} al cliente (${PAYMENT_METHOD_LABELS[refundMethod]}).`,
     );
   }
 
