@@ -12,7 +12,7 @@ There are no spec files in this repo. The Linear issue is the spec:
 
 - **Historia**: who wants what, and why.
 - **Criterios de aceptación**: Given/When/Then scenarios (_Dado / Cuando / Entonces_) with real values.
-- **Rebanadas** (slices) [A], [B]…: large stories are delivered one slice per PR, in order.
+- **Rebanadas** (slices) [A], [B]…: large stories are built one slice at a time, in order, all in the issue's single PR.
 
 Each scenario becomes at least one test, named after the scenario title. Keep the Spanish title in the test name so it can be traced back to the issue:
 
@@ -24,7 +24,7 @@ If a scenario is ambiguous or missing, stop and ask; don't invent behavior. Only
 
 ## TDD loop
 
-1. Pick an issue (or one slice) and read every scenario.
+1. Pick an issue, take its next slice and read every scenario.
 2. Write a failing test for the first scenario.
 3. `pnpm test:domain` should show it red, for the right reason.
 4. Write the minimum code to make it green.
@@ -57,17 +57,17 @@ Reference docs: `docs/architecture.md` (how the layers fit), `DESIGN.md` (visual
 
 ## Where the project stands
 
-The Linear document **"Estado del piloto"** (in the Karma POS project) lists what has shipped, the next slices in order and the open questions for Carlos. Update it when a slice merges.
+The Linear document **"Estado del piloto"** (in the Karma POS project) lists what has shipped, the next slices in order and the open questions for Carlos. Update it when a PR merges.
 
 ## Adding a slice, step by step
 
 1. Read the slice's scenarios in its Linear issue. If one is missing or unclear, fix the issue first (ask Levi for business rules).
-2. Branch from `main` as `evl-<number>-<slice letter>-<short-name>`, for example `evl-125-a-cancelar-con-motivo`.
+2. Branch from `main` once per issue, with the issue's `gitBranchName` from Linear. Later slices go on the same branch.
 3. **Red.** Add the function signatures with bodies that `throw new Error("not implemented")`, and one `it()` per scenario titled exactly like the scenario. Shared fixtures are in `src/domain/testing.ts` (domain) and `src/app/testing.tsx` (`renderApp`). Run `pnpm test:domain`, confirm the failures say "not implemented", and commit `test(EVL-nnn [X]): … (red)`.
 4. **Green.** Implement without touching the tests. A new operation is a command: a pure function `(state, meta, input) => CommandBatch` that checks permissions with `can()` first, throws `CommandRejectedError` for rule violations, and returns events; then add the event's case to `applyBatch` in `journal.ts`. Commit `feat(EVL-nnn [X]): …`.
 5. `pnpm check`, and `pnpm test:e2e` if a screen or storage changed.
-6. Open the PR titled `EVL-nnn [X]: short summary` with a scenario → test table. Merge with a merge commit when CI (`quality` and `e2e`) is green.
-7. Comment on the Linear issue with the PR link. **Linear closes an issue when any PR that names it merges**: if slices remain, move the issue back to In Progress.
+6. Open one PR per issue, titled `EVL-nnn: short summary`, with a scenario → test table. Add each later slice to that PR. Merge with a merge commit when CI (`quality` and `e2e`) is green.
+7. Comment on the Linear issue with the PR link. **Linear closes an issue when any PR that names it merges**, so merge only when every slice is done.
 
 Operator-facing text is Spanish. New rejection reasons need their message in `src/app/errors.ts`.
 
@@ -83,7 +83,7 @@ Operator-facing text is Spanish. New rejection reasons need their message in `sr
 
 - Linear text in Spanish; code, identifiers and commit messages in English.
 - Branch: use the issue's `gitBranchName` from Linear (for example `evl-123-cobrar-una-orden…`).
-- One issue or slice per PR. PR title: `EVL-123 [A]: short summary`.
+- One PR per Linear issue, with all its slices. PR title: `EVL-123: short summary`. Commits name the slice: `feat(EVL-123 [A]): …`.
 - Add a dependency only in the PR that first needs it.
 - No comments in our code; ESLint rejects them. The code is the documentation: if something needs explaining, rename or extract until it doesn't. Only tool directives are allowed (`// @vitest-environment …`, `/// <reference types="…" />`). Vendored shadcn components in `src/components/ui/` are exempt.
 - No `useEffect` or `useLayoutEffect` in `src/app/`; ESLint rejects them. Derive values during render, act in the event handler, or subscribe with `useSyncExternalStore`.
