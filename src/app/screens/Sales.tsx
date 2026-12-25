@@ -1,16 +1,27 @@
+import { Ban } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { can } from "../../domain/access.ts";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
-import type { Order } from "../../domain/journal.ts";
+import type { ClosedSale } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import type { PaymentMethod } from "../../domain/payment.ts";
-import { daySummary } from "../../domain/sales.ts";
+import { dayCorrections, daySummary } from "../../domain/sales.ts";
+import { VoidSaleDialog } from "../cancel/VoidSaleDialog.tsx";
 import { localIso, timeOfDay } from "../clock.ts";
-import { usePosState } from "../context.tsx";
+import { usePosState, useSession } from "../context.tsx";
 import { TicketDialog } from "./Station.tsx";
 
 const METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
+
+const NET_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Efectivo neto",
+  card: "Tarjeta manual neta",
+  transfer: "Transferencia neta",
+};
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (
@@ -23,21 +34,42 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const state = usePosState();
-  const [ticket, setTicket] = useState<Order | null>(null);
+  const [ticketId, setTicketId] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<{
+    orderId: string;
+    sale: ClosedSale;
+    returnFocus: HTMLElement;
+  } | null>(null);
+  const { user } = useSession();
+  const mayVoid = user ? can(user.role, "cancel") : false;
   const summary = daySummary(state, today);
+  const corrections = dayCorrections(state, today);
+  const hasVoids = summary.voidedCents > 0;
+  const methodLabels = hasVoids ? NET_METHOD_LABELS : PAYMENT_METHOD_LABELS;
 
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-col gap-4 overflow-y-auto p-4">
       <h1 className="text-xl font-medium">Ventas de hoy</h1>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <dl
+        className={cn(
+          "grid grid-cols-2 gap-2",
+          hasVoids ? "sm:grid-cols-4" : "sm:grid-cols-3 lg:grid-cols-6",
+        )}
+      >
         <Tile label="Ventas" value={String(summary.count)} />
         <Tile label="Vendido" value={formatMXN(summary.salesCents)} />
+        {hasVoids && (
+          <>
+            <Tile label="Anulado" value={formatMXN(summary.voidedCents)} />
+            <Tile label="Neto" value={formatMXN(summary.netCents)} />
+          </>
+        )}
         <Tile label="Propinas" value={formatMXN(summary.tipsCents)} />
         {METHODS.map((method) => (
           <Tile
             key={method}
-            label={PAYMENT_METHOD_LABELS[method]}
+            label={methodLabels[method]}
             value={formatMXN(summary.byMethod[method])}
           />
         ))}
@@ -69,7 +101,13 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                       ` · propina ${formatMXN(sale.tipCents)}`}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  {order.saleVoid && (
+                    <Badge variant="danger">
+                      <Ban aria-hidden="true" />
+                      <span>Anulada</span>
+                    </Badge>
+                  )}
                   <p className="text-base font-medium tabular-nums">
                     {formatMXN(sale.totals.totalCents)}
                   </p>
@@ -77,10 +115,26 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                     variant="outline"
                     size="sm"
                     aria-label={`Ver ticket de ${order.folio}`}
-                    onClick={() => setTicket(order)}
+                    onClick={() => setTicketId(order.orderId)}
                   >
                     Ver ticket
                   </Button>
+                  {mayVoid && !order.saleVoid && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Anular ${order.folio}`}
+                      onClick={(event) =>
+                        setVoiding({
+                          orderId: order.orderId,
+                          sale,
+                          returnFocus: event.currentTarget,
+                        })
+                      }
+                    >
+                      Anular
+                    </Button>
+                  )}
                 </div>
               </li>
             );
@@ -88,8 +142,58 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
         </ul>
       )}
 
-      {ticket && (
-        <TicketDialog order={ticket} onClose={() => setTicket(null)} />
+      {corrections.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h2 id="correcciones" className="text-base font-medium">
+            Cancelaciones y anulaciones
+          </h2>
+          <ul
+            aria-labelledby="correcciones"
+            className="flex flex-col divide-y divide-border rounded-[var(--radius-card)] border border-border bg-card"
+          >
+            {corrections.map((correction, index) => (
+              <li
+                key={`${correction.order.orderId}-${index}`}
+                className="flex items-start justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">
+                    {correction.order.folio} · {correction.what}
+                  </p>
+                  {correction.detail !== "" && (
+                    <p className="text-sm break-words text-muted-foreground">
+                      {correction.detail}
+                    </p>
+                  )}
+                  <p className="text-sm break-words">{correction.reason}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {timeOfDay(correction.at)} · {correction.by.name} ·{" "}
+                    {headerLabel(correction.header)}
+                  </p>
+                </div>
+                <p className="text-base font-medium tabular-nums">
+                  {formatMXN(correction.amountCents)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {voiding && (
+        <VoidSaleDialog
+          order={state.orders[voiding.orderId]}
+          sale={voiding.sale}
+          returnFocus={voiding.returnFocus}
+          onClose={() => setVoiding(null)}
+        />
+      )}
+
+      {ticketId && (
+        <TicketDialog
+          order={state.orders[ticketId]}
+          onClose={() => setTicketId(null)}
+        />
       )}
     </section>
   );

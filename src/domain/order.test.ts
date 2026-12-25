@@ -8,6 +8,7 @@ import {
   OrderError,
   addLine,
   changeQuantity,
+  isEmptyWithout,
   lineTotalCents,
   lineUnitCents,
   orderTotals,
@@ -189,6 +190,15 @@ describe("EVL-121 [A] Partidas y totales", () => {
     expect(
       rejection(() => addLine([], americano, { lineId: "x", quantity: 1.5 })),
     ).toBe("invalid-quantity");
+  });
+
+  it("knows when taking units away would leave no lines", () => {
+    const one = addLine([], americano, { lineId: "l1", quantity: 2 });
+    const two = addLine(one, americano, { lineId: "l2", note: "Sin azúcar" });
+    expect(isEmptyWithout(one, "l1", 1)).toBe(false);
+    expect(isEmptyWithout(one, "l1", 2)).toBe(true);
+    expect(isEmptyWithout(two, "l1", 2)).toBe(false);
+    expect(isEmptyWithout(one, "gone", 1)).toBe(false);
   });
 
   it("formats centavos as Mexican pesos", () => {

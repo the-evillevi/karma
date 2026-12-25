@@ -4,6 +4,8 @@ import { CUSTOMER_FIELD_LABELS } from "../domain/order-header.ts";
 import type { CustomerField } from "../domain/order-header.ts";
 import { OrderError } from "../domain/order.ts";
 import { PaymentRejectedError } from "../domain/payment.ts";
+import { DraftConflictError } from "./draft.ts";
+import type { DraftConflict } from "./draft.ts";
 
 const ARTICLES: Record<CustomerField, string> = {
   name: "el",
@@ -29,6 +31,14 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "not-allowed": "Tu usuario no tiene permiso para esta acción.",
   "empty-order": "Agrega al menos un producto.",
   "order-closed": "Esta cuenta ya fue cobrada y no se puede modificar.",
+  "order-cancelled": "Esta cuenta está cancelada y no se puede modificar.",
+  "reason-required": "Escribe el motivo.",
+  "invalid-cancel-quantity":
+    "Elige una cantidad que ya se haya enviado a cocina.",
+  "last-line": "La cuenta no puede quedar vacía. Cancela la cuenta completa.",
+  "sale-not-closed":
+    "Esta cuenta aún no se cobra. Cancélala desde Cuentas abiertas.",
+  "sale-voided": "Esta venta ya está anulada.",
   "account-changed":
     "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
   "unknown-order": "No se encontró la cuenta.",
@@ -41,6 +51,9 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "nothing-new": "No hay productos nuevos que enviar a cocina.",
   "unknown-comanda": "No se encontró la comanda.",
   "comanda-finished": "Esta comanda ya fue entregada.",
+  "comanda-cancelled": "Esta comanda está cancelada.",
+  "comanda-not-cancelled": "Esta comanda no está cancelada.",
+  "already-acknowledged": "Esta cancelación ya se confirmó.",
   "invalid-preparation-step": "La comanda cambió; revisa su estado.",
   "pending-balance": "El pago no cubre el total a liquidar.",
   "invalid-tip": "La propina no es válida.",
@@ -67,6 +80,19 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "repeated-group": "Un grupo solo se puede asignar una vez.",
 };
 
+const DRAFT_CONFLICTS: Record<DraftConflict, string> = {
+  "unsaved-changes":
+    "Esta cuenta tiene cambios sin guardar. Guárdala o deja de editarla antes de cancelarla.",
+  "unsaved-removals":
+    "Quitaste partidas sin guardar y la cuenta quedaría vacía. Guarda la cuenta antes de cancelar esta partida.",
+  "unsaved-additions":
+    "Hay productos nuevos sin guardar. Guarda la cuenta antes de cancelar esta partida.",
+};
+
+export function draftConflictMessage(conflict: DraftConflict): string {
+  return DRAFT_CONFLICTS[conflict];
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof CommandRejectedError) {
     if (error.reason === "missing-customer-data") {
@@ -81,6 +107,9 @@ export function errorMessage(error: unknown): string {
     return error.reason === "only-cash-gives-change"
       ? "Sólo el efectivo puede exceder el total; con tarjeta o transferencia cobra el importe exacto."
       : "Captura un importe mayor a $0.00.";
+  }
+  if (error instanceof DraftConflictError) {
+    return draftConflictMessage(error.conflict);
   }
   if (error instanceof StorageWriteError) {
     return "No se pudo guardar en este dispositivo. La operación no se registró; intenta de nuevo.";

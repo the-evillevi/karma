@@ -1,7 +1,7 @@
 import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
 import type { PaymentInput, PaymentMethod } from "./payment.ts";
 import { can } from "./access.ts";
-import { CommandRejectedError } from "./commands.ts";
+import { CommandRejectedError, requireOpen } from "./commands.ts";
 import { orderTotals } from "./order.ts";
 import { settle } from "./payment.ts";
 import { amountDue } from "./tip.ts";
@@ -32,7 +32,7 @@ export function closeSale(
     ? state.orders[input.orderId]
     : undefined;
   if (!order) throw new CommandRejectedError("unknown-order");
-  if (order.status !== "open") throw new CommandRejectedError("order-closed");
+  requireOpen(order);
   if (
     input.expectedVersion !== undefined &&
     input.expectedVersion !== order.version

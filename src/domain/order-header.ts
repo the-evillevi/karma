@@ -28,6 +28,18 @@ export function missingCustomerFields(header: OrderHeader): CustomerField[] {
   );
 }
 
+export function trimCustomer(header: OrderHeader): OrderHeader {
+  const { name, phone, address } = header.customer;
+  return {
+    ...header,
+    customer: {
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+    },
+  };
+}
+
 export function headerLabel(header: OrderHeader): string {
   if (header.type === "mesa") return tableLabel(header.table) || "Mesa";
   const label = ORDER_TYPE_LABELS[header.type];

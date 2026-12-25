@@ -3,17 +3,24 @@ import { can } from "./access.ts";
 import type {
   CommandBatch,
   CommandMeta,
+  Order,
   OrderHeader,
   PosState,
 } from "./journal.ts";
 import { folioFor } from "./journal.ts";
 import type { OrderLine } from "./order.ts";
-import { missingCustomerFields } from "./order-header.ts";
+import { missingCustomerFields, trimCustomer } from "./order-header.ts";
 
 export type CommandRejection =
   | "not-allowed"
   | "empty-order"
   | "order-closed"
+  | "order-cancelled"
+  | "reason-required"
+  | "invalid-cancel-quantity"
+  | "last-line"
+  | "sale-not-closed"
+  | "sale-voided"
   | "account-changed"
   | "unknown-order"
   | "table-required"
@@ -24,6 +31,9 @@ export type CommandRejection =
   | "nothing-new"
   | "unknown-comanda"
   | "comanda-finished"
+  | "comanda-cancelled"
+  | "comanda-not-cancelled"
+  | "already-acknowledged"
   | "invalid-preparation-step"
   | "pending-balance"
   | "invalid-tip"
@@ -66,6 +76,19 @@ export class CommandRejectedError extends Error {
   }
 }
 
+export function requireNotVoid(order: Order): void {
+  if (order.status === "void") {
+    throw new CommandRejectedError(
+      order.saleVoid ? "sale-voided" : "order-cancelled",
+    );
+  }
+}
+
+export function requireOpen(order: Order): void {
+  requireNotVoid(order);
+  if (order.status !== "open") throw new CommandRejectedError("order-closed");
+}
+
 export type SaveOrderInput = {
   orderId: string;
   expectedVersion?: number | null;
@@ -99,9 +122,7 @@ export function saveOrder(
   const existing = Object.hasOwn(state.orders, input.orderId)
     ? state.orders[input.orderId]
     : undefined;
-  if (existing && existing.status !== "open") {
-    throw new CommandRejectedError("order-closed");
-  }
+  if (existing) requireOpen(existing);
   if (
     input.expectedVersion !== undefined &&
     (existing
@@ -140,12 +161,6 @@ export function saveOrder(
       }
     }
   }
-  const header = structuredClone(input.header);
-  header.customer = {
-    name: header.customer.name.trim(),
-    phone: header.customer.phone.trim(),
-    address: header.customer.address.trim(),
-  };
   return {
     ...meta,
     actor: structuredClone(meta.actor),
@@ -154,7 +169,7 @@ export function saveOrder(
         type: "order-saved",
         orderId: input.orderId,
         folio: existing?.folio ?? folioFor(state.lastFolioNumber + 1),
-        header,
+        header: trimCustomer(input.header),
         lines: structuredClone(input.lines),
       },
     ],

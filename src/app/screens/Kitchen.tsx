@@ -1,11 +1,18 @@
+import { Ban } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   NEXT_ACTION_LABELS,
+  PREPARATION_LABELS,
+  acknowledgeCancellation,
   advancePreparation,
+  kitchenComandas,
   nextPreparationStatus,
   pendingComandas,
 } from "../../domain/comanda.ts";
-import type { Comanda } from "../../domain/journal.ts";
+import { remainingQuantity } from "../../domain/journal.ts";
+import type { Comanda, ComandaLine } from "../../domain/journal.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { timeOfDay, useNow } from "../clock.ts";
 import { useCommand, usePosState } from "../context.tsx";
@@ -13,11 +20,54 @@ import { errorMessage } from "../errors.ts";
 import { StatusPill } from "../kitchen/StatusPill.tsx";
 import { useToast } from "../toast.tsx";
 
+function KitchenLine({
+  comanda,
+  line,
+}: {
+  comanda: Comanda;
+  line: ComandaLine;
+}) {
+  const remaining = remainingQuantity(comanda, line.lineId);
+  const cancelled = line.quantity - remaining;
+  const nothingToPrepare = remaining === 0 || comanda.status === "cancelled";
+  return (
+    <li className="flex gap-3">
+      <div
+        className={cn("flex min-w-0 gap-3", nothingToPrepare && "line-through")}
+      >
+        <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
+          {nothingToPrepare ? line.quantity : remaining}×
+        </span>
+        <div className="min-w-0">
+          <p className="text-base leading-tight font-medium">{line.name}</p>
+          {line.modifiers.length > 0 && (
+            <p className="text-sm">{line.modifiers.join(" · ")}</p>
+          )}
+          {line.note !== "" && (
+            <p className="mt-1 rounded-[var(--radius-sm)] bg-accent px-2 py-1 text-sm font-medium">
+              Nota: {line.note}
+            </p>
+          )}
+        </div>
+      </div>
+      {cancelled > 0 && comanda.status !== "cancelled" && (
+        <Badge variant="danger" className="ml-auto self-start">
+          <Ban aria-hidden="true" />
+          <span>
+            {cancelled} {cancelled === 1 ? "cancelado" : "cancelados"}
+          </span>
+        </Badge>
+      )}
+    </li>
+  );
+}
+
 export function Kitchen() {
   const state = usePosState();
   const run = useCommand();
   const toast = useToast();
-  const comandas = pendingComandas(state);
+  const comandas = kitchenComandas(state);
+  const pendingCount = pendingComandas(state).length;
   const now = useNow();
 
   async function advance(comanda: Comanda) {
@@ -35,14 +85,24 @@ export function Kitchen() {
     }
   }
 
+  async function acknowledge({ comandaId }: Comanda) {
+    try {
+      await run((current, meta) =>
+        acknowledgeCancellation(current, meta, { comandaId }),
+      );
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
   return (
     <section className="flex w-full flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="text-xl font-medium">Cocina</h1>
         <p className="text-sm text-muted-foreground">
-          {comandas.length === 1
+          {pendingCount === 1
             ? "1 comanda pendiente"
-            : `${comandas.length} comandas pendientes`}
+            : `${pendingCount} comandas pendientes`}
         </p>
       </div>
 
@@ -71,33 +131,38 @@ export function Kitchen() {
                     {comanda.sentBy.name}
                   </p>
                 </div>
-                <StatusPill comanda={comanda} now={now} />
+                {comanda.status === "cancelled" ? (
+                  <Badge variant="danger">
+                    <Ban aria-hidden="true" />
+                    {PREPARATION_LABELS.cancelled}
+                  </Badge>
+                ) : (
+                  <StatusPill comanda={comanda} now={now} />
+                )}
               </div>
               <ul className="flex flex-col gap-2 border-y border-border py-3">
                 {comanda.lines.map((line) => (
-                  <li key={line.lineId} className="flex gap-3">
-                    <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
-                      {line.quantity}×
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-base leading-tight font-medium">
-                        {line.name}
-                      </p>
-                      {line.modifiers.length > 0 && (
-                        <p className="text-sm">{line.modifiers.join(" · ")}</p>
-                      )}
-                      {line.note !== "" && (
-                        <p className="mt-1 rounded-[var(--radius-sm)] bg-accent px-2 py-1 text-sm font-medium">
-                          Nota: {line.note}
-                        </p>
-                      )}
-                    </div>
-                  </li>
+                  <KitchenLine
+                    key={line.lineId}
+                    comanda={comanda}
+                    line={line}
+                  />
                 ))}
               </ul>
-              <Button size="lg" onClick={() => advance(comanda)}>
-                {NEXT_ACTION_LABELS[comanda.status]}
-              </Button>
+              {comanda.status === "cancelled" && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => acknowledge(comanda)}
+                >
+                  Enterado
+                </Button>
+              )}
+              {nextPreparationStatus(comanda.status) && (
+                <Button size="lg" onClick={() => advance(comanda)}>
+                  {NEXT_ACTION_LABELS[comanda.status]}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

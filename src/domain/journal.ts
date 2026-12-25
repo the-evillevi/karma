@@ -13,8 +13,9 @@ import type {
   ProductChanges,
 } from "./menu.ts";
 import { emptyMenu } from "./menu.ts";
+import { changeQuantity } from "./order.ts";
 import type { OrderLine, OrderTotals } from "./order.ts";
-import type { Settlement } from "./payment.ts";
+import type { PaymentMethod, Settlement } from "./payment.ts";
 
 export type Actor = { userId: string; name: string; role: Role };
 
@@ -35,7 +36,8 @@ export type OrderHeader = {
   customer: Customer;
 };
 
-export type PreparationStatus = "queued" | "preparing" | "ready" | "served";
+export type PreparationStatus =
+  "queued" | "preparing" | "ready" | "served" | "cancelled";
 
 export type ComandaLine = {
   lineId: string;
@@ -71,6 +73,29 @@ export type PosEvent =
       settlement: Settlement;
       totals: OrderTotals;
     }
+  | {
+      type: "order-cancelled";
+      orderId: string;
+      reason: string;
+      comandaIds: string[];
+    }
+  | {
+      type: "line-cancelled";
+      orderId: string;
+      lineId: string;
+      quantity: number;
+      reason: string;
+      comandas: { comandaId: string; quantity: number }[];
+    }
+  | { type: "cancellation-acknowledged"; comandaId: string }
+  | {
+      type: "sale-voided";
+      orderId: string;
+      paymentId: string;
+      amountCents: number;
+      refundMethod: PaymentMethod;
+      reason: string;
+    }
   | { type: "tables-configured"; count: number }
   | { type: "product-updated"; productId: string; changes: ProductChanges }
   | { type: "product-created"; product: Product }
@@ -91,6 +116,7 @@ export type PosEvent =
 export type CommandBatch = CommandMeta & { events: PosEvent[] };
 
 export type ClosedSale = {
+  paymentId: string;
   closedAt: string;
   closedBy: Actor;
   tipCents: number;
@@ -98,12 +124,25 @@ export type ClosedSale = {
   totals: OrderTotals;
 };
 
+export type Cancellation = { at: string; by: Actor; reason: string };
+
+export type CancelledLine = Cancellation & {
+  line: OrderLine;
+  header: OrderHeader;
+};
+
+export type SaleVoid = Cancellation & {
+  paymentId: string;
+  amountCents: number;
+  refundMethod: PaymentMethod;
+};
+
 export type Order = {
   orderId: string;
   folio: string;
   header: OrderHeader;
   lines: OrderLine[];
-  status: "open" | "paid";
+  status: "open" | "paid" | "void";
   version: number;
   openedAt: string;
   openedBy: Actor;
@@ -111,6 +150,9 @@ export type Order = {
   updatedBy: Actor;
   sentQuantities: Record<string, number>;
   sale: ClosedSale | null;
+  cancellation: Cancellation | null;
+  cancelledLines: CancelledLine[];
+  saleVoid: SaleVoid | null;
 };
 
 export type Comanda = {
@@ -119,6 +161,8 @@ export type Comanda = {
   folio: string;
   header: OrderHeader;
   lines: ComandaLine[];
+  cancelledQuantities: Record<string, number>;
+  acknowledged: { at: string; by: Actor } | null;
   status: PreparationStatus;
   statusHistory: StatusEntry[];
   sentAt: string;
@@ -184,6 +228,43 @@ function groupOptionEdits(menu: MenuState, groupId: string): GroupOptionEdits {
     : { changes: {}, added: [] };
 }
 
+export function quantityOf(
+  quantities: Record<string, number>,
+  lineId: string,
+): number {
+  return Object.hasOwn(quantities, lineId) ? quantities[lineId] : 0;
+}
+
+function addQuantity(
+  quantities: Record<string, number>,
+  lineId: string,
+  delta: number,
+): Record<string, number> {
+  const changed = {
+    ...quantities,
+    [lineId]: quantityOf(quantities, lineId) + delta,
+  };
+  return Object.fromEntries(
+    Object.entries(changed).filter(([, quantity]) => quantity !== 0),
+  );
+}
+
+export function remainingQuantity(comanda: Comanda, lineId: string): number {
+  const captured =
+    comanda.lines.find((line) => line.lineId === lineId)?.quantity ?? 0;
+  return captured - quantityOf(comanda.cancelledQuantities, lineId);
+}
+
+function recordStatus(
+  comanda: Comanda,
+  status: PreparationStatus,
+  at: string,
+): void {
+  comanda.status = status;
+  comanda.updatedAt = at;
+  comanda.statusHistory = [...comanda.statusHistory, { status, at }];
+}
+
 export function applyBatch(state: PosState, batch: CommandBatch): PosState {
   const identity = batchFingerprint(batch);
   if (Object.hasOwn(state.applied, batch.commandId)) {
@@ -222,6 +303,9 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               updatedBy: snapshot.actor,
               sentQuantities: {},
               sale: null,
+              cancellation: null,
+              cancelledLines: [],
+              saleVoid: null,
             };
         next.orders = { ...next.orders, [event.orderId]: order };
         if (!existing) {
@@ -245,6 +329,8 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
             folio: order.folio,
             header: structuredClone(order.header),
             lines: event.lines,
+            cancelledQuantities: {},
+            acknowledged: null,
             status: "queued",
             statusHistory: [{ status: "queued", at: snapshot.at }],
             sentAt: snapshot.at,
@@ -253,23 +339,16 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
           },
         };
         for (const line of event.lines) {
-          const sent = Object.hasOwn(order.sentQuantities, line.lineId)
-            ? order.sentQuantities[line.lineId]
-            : 0;
-          order.sentQuantities = {
-            ...order.sentQuantities,
-            [line.lineId]: sent + line.quantity,
-          };
+          order.sentQuantities = addQuantity(
+            order.sentQuantities,
+            line.lineId,
+            line.quantity,
+          );
         }
         break;
       }
       case "preparation-advanced":
-        next.comandas[event.comandaId].status = event.status;
-        next.comandas[event.comandaId].updatedAt = snapshot.at;
-        next.comandas[event.comandaId].statusHistory = [
-          ...next.comandas[event.comandaId].statusHistory,
-          { status: event.status, at: snapshot.at },
-        ];
+        recordStatus(next.comandas[event.comandaId], event.status, snapshot.at);
         break;
       case "sale-closed":
         next.orders = {
@@ -278,11 +357,100 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
             ...next.orders[event.orderId],
             status: "paid",
             sale: {
+              paymentId: snapshot.commandId,
               closedAt: snapshot.at,
               closedBy: snapshot.actor,
               tipCents: event.tipCents,
               settlement: event.settlement,
               totals: event.totals,
+            },
+          },
+        };
+        break;
+      case "order-cancelled": {
+        const order = next.orders[event.orderId];
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...order,
+            status: "void",
+            version: order.version + 1,
+            cancellation: {
+              at: snapshot.at,
+              by: snapshot.actor,
+              reason: event.reason,
+            },
+          },
+        };
+        for (const comandaId of event.comandaIds) {
+          recordStatus(next.comandas[comandaId], "cancelled", snapshot.at);
+        }
+        break;
+      }
+      case "line-cancelled": {
+        const order = next.orders[event.orderId];
+        const { lineId, quantity } = event;
+        const line = order.lines.find((item) => item.lineId === lineId);
+        if (!line) throw new Error(`Unknown line ${lineId}`);
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...order,
+            lines: changeQuantity(order.lines, lineId, -quantity),
+            version: order.version + 1,
+            updatedAt: snapshot.at,
+            updatedBy: snapshot.actor,
+            sentQuantities: addQuantity(
+              order.sentQuantities,
+              lineId,
+              -quantity,
+            ),
+            cancelledLines: [
+              ...order.cancelledLines,
+              {
+                line: { ...line, quantity },
+                header: order.header,
+                at: snapshot.at,
+                by: snapshot.actor,
+                reason: event.reason,
+              },
+            ],
+          },
+        };
+        for (const part of event.comandas) {
+          const comanda = next.comandas[part.comandaId];
+          comanda.updatedAt = snapshot.at;
+          comanda.cancelledQuantities = addQuantity(
+            comanda.cancelledQuantities,
+            lineId,
+            part.quantity,
+          );
+          const nothingLeft = comanda.lines.every(
+            (item) => remainingQuantity(comanda, item.lineId) === 0,
+          );
+          if (nothingLeft) recordStatus(comanda, "cancelled", snapshot.at);
+        }
+        break;
+      }
+      case "cancellation-acknowledged":
+        next.comandas[event.comandaId].acknowledged = {
+          at: snapshot.at,
+          by: snapshot.actor,
+        };
+        break;
+      case "sale-voided":
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...next.orders[event.orderId],
+            status: "void",
+            saleVoid: {
+              at: snapshot.at,
+              by: snapshot.actor,
+              reason: event.reason,
+              paymentId: event.paymentId,
+              amountCents: event.amountCents,
+              refundMethod: event.refundMethod,
             },
           },
         };

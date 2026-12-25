@@ -78,6 +78,8 @@ describe("EVL-124 [A] Comandas", () => {
           note: "extra caliente",
         },
       ],
+      cancelledQuantities: {},
+      acknowledged: null,
       status: "queued",
       statusHistory: [
         { status: "queued", at: "2026-11-15T10:05:00.000-06:00" },

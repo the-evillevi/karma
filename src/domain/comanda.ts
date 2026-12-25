@@ -7,7 +7,8 @@ import type {
   PreparationStatus,
 } from "./journal.ts";
 import { can } from "./access.ts";
-import { CommandRejectedError } from "./commands.ts";
+import { quantityOf } from "./journal.ts";
+import { CommandRejectedError, requireNotVoid } from "./commands.ts";
 
 export const PREPARATION_STEPS: readonly PreparationStatus[] = [
   "queued",
@@ -21,6 +22,7 @@ export const PREPARATION_LABELS: Record<PreparationStatus, string> = {
   preparing: "Preparando",
   ready: "Lista",
   served: "Entregada",
+  cancelled: "Cancelada",
 };
 
 export const NEXT_ACTION_LABELS: Record<PreparationStatus, string | null> = {
@@ -28,18 +30,18 @@ export const NEXT_ACTION_LABELS: Record<PreparationStatus, string | null> = {
   preparing: "Marcar lista",
   ready: "Entregar",
   served: null,
+  cancelled: null,
 };
 
 export function nextPreparationStatus(
   status: PreparationStatus,
 ): PreparationStatus | null {
+  if (status === "cancelled") return null;
   return PREPARATION_STEPS[PREPARATION_STEPS.indexOf(status) + 1] ?? null;
 }
 
 function sentQuantity(order: Order, lineId: string): number {
-  return Object.hasOwn(order.sentQuantities, lineId)
-    ? order.sentQuantities[lineId]
-    : 0;
+  return quantityOf(order.sentQuantities, lineId);
 }
 
 export function sendComanda(
@@ -54,6 +56,7 @@ export function sendComanda(
     ? state.orders[input.orderId]
     : undefined;
   if (!order) throw new CommandRejectedError("unknown-order");
+  requireNotVoid(order);
   const lines = order.lines
     .filter((line) => line.quantity > sentQuantity(order, line.lineId))
     .map((line) => ({
@@ -92,6 +95,8 @@ export function advancePreparation(
   if (!comanda) throw new CommandRejectedError("unknown-comanda");
   if (comanda.status === "served")
     throw new CommandRejectedError("comanda-finished");
+  if (comanda.status === "cancelled")
+    throw new CommandRejectedError("comanda-cancelled");
   if (input.to !== nextPreparationStatus(comanda.status)) {
     throw new CommandRejectedError("invalid-preparation-step");
   }
@@ -108,9 +113,52 @@ export function advancePreparation(
   };
 }
 
+function isFinished(status: PreparationStatus): boolean {
+  return status === "served" || status === "cancelled";
+}
+
+export function acknowledgeCancellation(
+  state: PosState,
+  meta: CommandMeta,
+  input: { comandaId: string },
+): CommandBatch {
+  if (!can(meta.actor.role, "send-comanda")) {
+    throw new CommandRejectedError("not-allowed", "send-comanda");
+  }
+  const comanda = Object.hasOwn(state.comandas, input.comandaId)
+    ? state.comandas[input.comandaId]
+    : undefined;
+  if (!comanda) throw new CommandRejectedError("unknown-comanda");
+  if (comanda.status !== "cancelled") {
+    throw new CommandRejectedError("comanda-not-cancelled");
+  }
+  if (comanda.acknowledged) {
+    throw new CommandRejectedError("already-acknowledged");
+  }
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [{ type: "cancellation-acknowledged", comandaId: input.comandaId }],
+  };
+}
+
 export function pendingComandas(state: PosState): Comanda[] {
+  return comandasInOrder(state, (comanda) => !isFinished(comanda.status));
+}
+
+export function kitchenComandas(state: PosState): Comanda[] {
+  return comandasInOrder(
+    state,
+    (comanda) => comanda.status !== "served" && comanda.acknowledged === null,
+  );
+}
+
+function comandasInOrder(
+  state: PosState,
+  matches: (comanda: Comanda) => boolean,
+): Comanda[] {
   return Object.values(state.comandas)
-    .filter((comanda) => comanda.status !== "served")
+    .filter(matches)
     .sort(
       (left, right) =>
         compare(left.sentAt, right.sentAt) ||
@@ -157,7 +205,7 @@ function stepStarts(comanda: Comanda): string[] {
 }
 
 function clockEnd(comanda: Comanda, starts: string[], now: string): string {
-  return comanda.status === "served" ? starts[starts.length - 1] : now;
+  return isFinished(comanda.status) ? starts[starts.length - 1] : now;
 }
 
 export function timeInStatus(comanda: Comanda, now: string): StatusTime[] {

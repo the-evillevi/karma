@@ -57,6 +57,12 @@ export function lineTotalCents(line: OrderLine): number {
   return lineUnitCents(line) * line.quantity;
 }
 
+export function lineDetail(line: OrderLine): string {
+  const details = line.modifiers.map((modifier) => modifier.name);
+  if (line.note !== "") details.push(`Nota: ${line.note}`);
+  return details.join(" · ");
+}
+
 function modifierKey(modifiers: readonly LineModifier[]): string {
   const pairs = new Set(
     modifiers.map(({ groupId, optionId }) =>
@@ -125,6 +131,16 @@ export function changeQuantity(
     const quantity = line.quantity + delta;
     return quantity <= 0 ? [] : [{ ...line, quantity }];
   });
+}
+
+export function isEmptyWithout(
+  lines: readonly OrderLine[],
+  lineId: string,
+  quantity: number,
+): boolean {
+  return lines.every(
+    (line) => line.lineId === lineId && line.quantity <= quantity,
+  );
 }
 
 export function removeLine(

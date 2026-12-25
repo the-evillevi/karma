@@ -1,4 +1,5 @@
 import { Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { can } from "../../domain/access.ts";
@@ -6,11 +7,12 @@ import { accountSummary, openOrders } from "../../domain/accounts.ts";
 import { hasUnsentLines } from "../../domain/comanda.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { configureTables } from "../../domain/tables.ts";
+import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
 import { catalog } from "../catalog.ts";
 import { timeOfDay } from "../clock.ts";
 import { useCommand, usePosState, useSession } from "../context.tsx";
-import { useDraft } from "../draft.ts";
-import { errorMessage } from "../errors.ts";
+import { accountConflict, useDraft } from "../draft.ts";
+import { draftConflictMessage, errorMessage } from "../errors.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { itemCountLabel } from "../station/OrderPanel.tsx";
@@ -21,7 +23,12 @@ export function Accounts() {
   const { user } = useSession();
   const [draft, setDraft] = useDraft();
   const toast = useToast();
+  const [cancelling, setCancelling] = useState<{
+    orderId: string;
+    returnFocus: HTMLElement;
+  } | null>(null);
   const orders = openOrders(state);
+  const mayCancel = user ? can(user.role, "cancel") : false;
   const mayConfigure = user ? can(user.role, "configure-tables") : false;
 
   function open(orderId: string) {
@@ -39,6 +46,15 @@ export function Accounts() {
       lines: order.lines,
     });
     navigate("/");
+  }
+
+  function startCancelling(orderId: string, returnFocus: HTMLElement) {
+    const conflict = accountConflict(draft, state.orders[orderId]);
+    if (conflict) {
+      toast.error(draftConflictMessage(conflict));
+      return;
+    }
+    setCancelling({ orderId, returnFocus });
   }
 
   async function setTables(count: number) {
@@ -115,18 +131,39 @@ export function Accounts() {
                   {itemCountLabel(summary.itemCount)} · {summary.responsible} ·{" "}
                   {timeOfDay(summary.openedAt)}
                 </p>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   {hasUnsentLines(state, order.orderId) ? (
                     <Badge variant="pending">Por enviar a cocina</Badge>
                   ) : (
                     <Badge variant="outline">Enviada a cocina</Badge>
                   )}
-                  <Button onClick={() => open(order.orderId)}>Abrir</Button>
+                  <div className="flex items-center gap-1">
+                    {mayCancel && (
+                      <Button
+                        variant="ghost"
+                        aria-label={`Cancelar ${summary.folio}`}
+                        onClick={(event) =>
+                          startCancelling(order.orderId, event.currentTarget)
+                        }
+                      >
+                        Cancelar
+                      </Button>
+                    )}
+                    <Button onClick={() => open(order.orderId)}>Abrir</Button>
+                  </div>
                 </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {cancelling && (
+        <CancelAccountDialog
+          order={state.orders[cancelling.orderId]}
+          returnFocus={cancelling.returnFocus}
+          onClose={() => setCancelling(null)}
+        />
       )}
     </section>
   );

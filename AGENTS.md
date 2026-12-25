@@ -48,12 +48,12 @@ Three layers. Each one is tested on its own, and rules live only in the first.
 | Data   | `src/data/`   | `PosStore` (journal + replayed state) and its storage: RxDB over IndexedDB in the browser, memory in tests.                            | `storage-contract.ts` runs against every storage       |
 | App    | `src/app/`    | Screens in TSX built from `src/components/ui/` and `DESIGN.md`. Screens call domain functions; they hold no price or permission logic. | Testing Library per screen (`*.test.tsx`), plus `e2e/` |
 
-Read `docs/architecture.md` before changing the journal, a command or the store.
+Read `src/domain/journal.ts` and `src/data/pos-store.ts` before changing the journal, a command or the store. Use `PosStore.run` for anything that depends on the current state; `commit` does not re-check the rules.
 
 - `catalog/catalog.json`: the menu, generated from the workbook Carlos validated (see `catalog/README.md`). The SKU is the product ID.
 - `src/PosApp.jsx`, `src/ComandaApp.jsx`, `src/karma-data.js`, `prototype*.html`: the original prototype. A visual reference only. Don't extend it.
 
-Reference docs: `docs/architecture.md` (how the layers fit), `DESIGN.md` (visual system), `docs/decisions/ADR-001-offline-first-storage.md` (RxDB + Supabase), `docs/domain/order-lifecycle.md` (order states and events).
+Reference docs: `DESIGN.md` (visual system), `docs/decisions/ADR-001-offline-first-storage.md` (RxDB + Supabase), `docs/domain/order-lifecycle.md` (order states and events).
 
 ## Where the project stands
 

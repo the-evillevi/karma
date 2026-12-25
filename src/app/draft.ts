@@ -1,5 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
-import type { OrderHeader } from "../domain/journal.ts";
+import type { Order, OrderHeader } from "../domain/journal.ts";
+import { trimCustomer } from "../domain/order-header.ts";
+import { changeQuantity, isEmptyWithout } from "../domain/order.ts";
 import type { OrderLine } from "../domain/order.ts";
 
 export type Draft = {
@@ -40,18 +42,41 @@ function isDraft(value: unknown): value is Draft {
 }
 
 let cached: Draft | null = null;
+let lastStoredText: string | null = null;
 const listeners = new Set<() => void>();
+
+function readStoredText(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function parseDraft(text: string | null): Draft {
+  try {
+    const parsed: unknown = text ? JSON.parse(text) : null;
+    return isDraft(parsed) ? parsed : EMPTY_DRAFT;
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
 
 export function loadDraft(): Draft {
   if (cached) return cached;
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    const parsed: unknown = stored ? JSON.parse(stored) : null;
-    cached = isDraft(parsed) ? parsed : EMPTY_DRAFT;
-  } catch {
-    cached = EMPTY_DRAFT;
-  }
+  lastStoredText = readStoredText();
+  cached = parseDraft(lastStoredText);
   return cached;
+}
+
+export function loadLatestDraft(): Draft {
+  if (readStoredText() !== lastStoredText) forgetCachedDraft();
+  return loadDraft();
+}
+
+function forgetCachedDraft(): void {
+  cached = null;
+  for (const listener of listeners) listener();
 }
 
 export function storeDraft(draft: Draft): void {
@@ -62,10 +87,84 @@ export function storeDraft(draft: Draft): void {
 
 function keepAcrossReloadsIfStorageAllows(draft: Draft): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+    const text = JSON.stringify(draft);
+    window.localStorage.setItem(STORAGE_KEY, text);
+    lastStoredText = text;
   } catch {
     return;
   }
+}
+
+export function hasUnsavedChanges(draft: Draft, order: Order): boolean {
+  if (draft.orderId !== order.orderId) return false;
+  const content = ({ header, lines }: Draft | Order) =>
+    JSON.stringify([trimCustomer(header), lines]);
+  return content(draft) !== content(order);
+}
+
+export type DraftConflict =
+  "unsaved-changes" | "unsaved-removals" | "unsaved-additions";
+
+export class DraftConflictError extends Error {
+  readonly conflict: DraftConflict;
+
+  constructor(conflict: DraftConflict) {
+    super(`The draft is not saved: ${conflict}`);
+    this.name = "DraftConflictError";
+    this.conflict = conflict;
+  }
+}
+
+function followsNewerVersion(draft: Draft, order: Order): boolean {
+  return draft.baseVersion !== null && draft.baseVersion > order.version;
+}
+
+export function accountConflict(
+  draft: Draft,
+  order: Order,
+): DraftConflict | null {
+  if (followsNewerVersion(draft, order)) return null;
+  return hasUnsavedChanges(draft, order) ? "unsaved-changes" : null;
+}
+
+export function lineConflict(
+  draft: Draft,
+  order: Order,
+  lineId: string,
+  quantity: number,
+): DraftConflict | null {
+  if (followsNewerVersion(draft, order)) return null;
+  if (!hasUnsavedChanges(draft, order)) return null;
+  const emptiesDraft = isEmptyWithout(draft.lines, lineId, quantity);
+  const emptiesOrder = isEmptyWithout(order.lines, lineId, quantity);
+  if (emptiesDraft === emptiesOrder) return null;
+  return emptiesDraft ? "unsaved-removals" : "unsaved-additions";
+}
+
+export function requireNoConflict(conflict: DraftConflict | null): void {
+  if (conflict) throw new DraftConflictError(conflict);
+}
+
+function alreadyIncludes(draft: Draft, order: Order): boolean {
+  return draft.baseVersion !== null && draft.baseVersion >= order.version;
+}
+
+export function removeCancelledLine(
+  order: Order,
+  lineId: string,
+  quantity: number,
+): void {
+  const draft = loadLatestDraft();
+  if (draft.orderId !== order.orderId) return;
+  if (alreadyIncludes(draft, order)) return;
+  const captured = draft.lines.some((line) => line.lineId === lineId);
+  storeDraft({
+    ...draft,
+    baseVersion: order.version,
+    lines: captured
+      ? changeQuantity(draft.lines, lineId, -quantity)
+      : draft.lines,
+  });
 }
 
 export function resetDraftCache(): void {
@@ -74,8 +173,7 @@ export function resetDraftCache(): void {
 
 function followDraftWrittenByAnotherTab(event: StorageEvent): void {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
-  cached = null;
-  for (const listener of listeners) listener();
+  forgetCachedDraft();
 }
 
 window.addEventListener("storage", followDraftWrittenByAnotherTab);
