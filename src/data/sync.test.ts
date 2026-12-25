@@ -1,5 +1,4 @@
 // @vitest-environment node
-// Spec: Linear EVL-126, slice [C]. Test names are the scenario titles.
 import { describe, expect, it } from "vitest";
 import { closeSale, closedSales } from "../domain/checkout.ts";
 import { saveOrder } from "../domain/commands.ts";
@@ -18,12 +17,6 @@ import {
 import { syncPending } from "./sync.ts";
 import type { SyncServer } from "./sync.ts";
 
-/**
- * An in-memory server that follows `receiveBatch`. `failures` scripts what
- * goes wrong, one entry per request, in order:
- * - "unreachable": the request never arrives.
- * - "response-lost": the server stores the batch but the reply never comes back.
- */
 function fakeServer(failures: ("unreachable" | "response-lost" | "ok")[] = []) {
   let log: readonly CommandBatch[] = [];
   const requests: CommandBatch[] = [];
@@ -41,7 +34,6 @@ function fakeServer(failures: ("unreachable" | "response-lost" | "ok")[] = []) {
   return { server, requests, log: () => log };
 }
 
-/** A journal of `count` cash sales of one Americano ($50.00) each. */
 function salesJournal(count: number): CommandBatch[] {
   const journal: CommandBatch[] = [];
   let state: PosState = emptyState();
@@ -73,7 +65,6 @@ function salesJournal(count: number): CommandBatch[] {
   return journal;
 }
 
-/** One charge with the identifier from the scenarios, and the save before it. */
 function chargeOp123(): CommandBatch[] {
   let state = emptyState();
   const save = saveOrder(state, meta("save-1", luis, "10:05"), {
@@ -97,16 +88,12 @@ function chargeOp123(): CommandBatch[] {
 
 describe("EVL-126 [C] Cola de sincronización", () => {
   it("[C] Cada operación tiene identidad estable", async () => {
-    // Dado un cobro capturado sin conexión con identificador op-123, cuando
-    // la app reintenta el envío 3 veces, entonces las 3 solicitudes llevan
-    // op-123
     const [save, charge] = chargeOp123();
     const { server, requests } = fakeServer([
       "unreachable",
       "unreachable",
       "ok",
     ]);
-    // The save was already confirmed earlier; only the charge is pending.
     const acknowledged = new Set([save.commandId]);
 
     const first = await syncPending({
@@ -130,7 +117,6 @@ describe("EVL-126 [C] Cola de sincronización", () => {
       "op-123",
       "op-123",
     ]);
-    // Every attempt carries the very same content, not a re-created operation.
     expect(requests).toEqual([charge, charge, charge]);
     for (const failed of [first, second]) {
       expect(failed).toEqual({
@@ -149,9 +135,6 @@ describe("EVL-126 [C] Cola de sincronización", () => {
   });
 
   it("[C] Reintentar no duplica", async () => {
-    // Dado el servidor ya aplicó op-123 pero la respuesta se perdió, cuando
-    // la app reenvía op-123, entonces el servidor responde que ya existía y
-    // queda una sola venta
     const journal = chargeOp123();
     const { server, requests, log } = fakeServer(["ok", "response-lost", "ok"]);
 
@@ -166,7 +149,6 @@ describe("EVL-126 [C] Cola de sincronización", () => {
       conflictId: null,
       remaining: 1,
     });
-    // The server did store it; the device just does not know yet.
     expect(log().map((batch) => batch.commandId)).toEqual(["save-1", "op-123"]);
 
     const retried = await syncPending({
@@ -193,8 +175,6 @@ describe("EVL-126 [C] Cola de sincronización", () => {
   });
 
   it("sends the journal in order and stops at the first failure", async () => {
-    // 3 sales = 6 batches. The third request fails: nothing after it may be
-    // sent, or the server would replay a charge before its order exists.
     const journal = salesJournal(3);
     const { server, requests, log } = fakeServer(["ok", "ok", "unreachable"]);
 
@@ -244,9 +224,6 @@ describe("EVL-126 [C] Cola de sincronización", () => {
   });
 
   it("stops on a conflict without overwriting the server", async () => {
-    // The server already holds op-123 with other content (another device
-    // reused the ID, or local data was tampered with). Nothing is overwritten
-    // and the batch stays pending for review (EVL-126 [E]).
     const [save, charge] = chargeOp123();
     const { server, log } = fakeServer();
     const foreign: CommandBatch = {
@@ -295,7 +272,6 @@ describe("EVL-126 [C] Reglas puras de sincronización", () => {
     expect(results).toEqual(["accepted", "accepted"]);
     expect(log).toEqual([save, charge]);
 
-    // The same batch again, even as a JSON copy with keys in another order.
     const reordered = Object.fromEntries(
       Object.entries(structuredClone(charge)).reverse(),
     ) as CommandBatch;
@@ -309,7 +285,6 @@ describe("EVL-126 [C] Reglas puras de sincronización", () => {
     expect(refused.result).toBe("conflict");
     expect(refused.log).toBe(log);
 
-    // The log is never mutated and does not alias the caller's batch.
     const input = structuredClone(save);
     const stored = receiveBatch([], input);
     input.actor.name = "changed later";

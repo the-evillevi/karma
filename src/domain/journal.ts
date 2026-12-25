@@ -164,10 +164,6 @@ export function folioFor(folioNumber: number): string {
   return `A-${String(folioNumber).padStart(4, "0")}`;
 }
 
-/**
- * Canonical text of a batch: equal for two batches exactly when their content
- * is equal, whatever the order of their object keys.
- */
 export function batchFingerprint(batch: CommandBatch): string {
   return JSON.stringify(batch, (_key, value: unknown) => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
