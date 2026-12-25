@@ -42,6 +42,41 @@ const noComments = {
   },
 };
 
+const noEffects = {
+  selector:
+    "MemberExpression[object.name='React'][property.name=/^use(Layout)?Effect$/]",
+  message:
+    "No effects in app code. Derive during render, handle it in the event, or subscribe with useSyncExternalStore.",
+};
+
+const cents =
+  ":matches(Identifier[name=/Cents$/], MemberExpression[property.name=/Cents$/], CallExpression[callee.name=/Cents$/])";
+const noMoneyMath = {
+  selector: [
+    `BinaryExpression[operator=/^[-+*\u002f]$/]:has(> ${cents})`,
+    `AssignmentExpression[operator=/^[-+*\u002f]=$/]:has(> ${cents})`,
+  ].join(", "),
+  message:
+    "Money is calculated in src/domain. Move this calculation there and call it.",
+};
+
+const copied = "[name=/^(order|account|sale|comanda)$/]";
+const noStaleCopies = {
+  selector: [
+    "CallExpression[callee.name='useState'] TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]",
+    `CallExpression[callee.name='useState'] > Identifier.arguments${copied}`,
+    `CallExpression[callee.name='useState'] > ArrowFunctionExpression.arguments > Identifier.body${copied}`,
+  ].join(", "),
+  message:
+    "This copy goes stale when another tab changes it. Keep its id or version and read the current one from the state.",
+};
+
+const nativeRadios = {
+  selector: "JSXAttribute[name.name='role'][value.value='radio']",
+  message:
+    'Use <Choice> or <input type="radio">, which already answers to the arrow keys.',
+};
+
 const ownCode = ["**/*.{ts,tsx}"];
 const vendoredUi = ["src/components/ui/**"];
 
@@ -82,12 +117,10 @@ export default tseslint.config(
       ],
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "MemberExpression[object.name='React'][property.name=/^use(Layout)?Effect$/]",
-          message:
-            "No effects in app code. Derive during render, handle it in the event, or subscribe with useSyncExternalStore.",
-        },
+        noEffects,
+        noMoneyMath,
+        noStaleCopies,
+        nativeRadios,
       ],
     },
   },
