@@ -141,6 +141,38 @@ test("[A] [C] Otra pestaña no pide cobrar ni devolver lo que ya se corrigió", 
   ).toHaveCount(0);
 });
 
+test("[B] Otra pestaña cancela la misma partida sin romper la pantalla", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await signIn(page, PIN.admin);
+  await addLattes(page, 2);
+  await addProduct(page, "Coca Cola");
+  await order(page).getByRole("button", { name: "Enviar comanda" }).click();
+  await section(page, "Cuentas abiertas");
+  await page.getByRole("button", { name: "Abrir" }).click();
+  const other = await context.newPage();
+  await other.goto("/");
+  await signIn(other, PIN.admin);
+
+  for (const name of ["Coca Cola", "Latte"]) {
+    for (const tab of [page, other]) {
+      await order(tab)
+        .getByRole("button", { name: `Cancelar ${name}` })
+        .click();
+    }
+    await confirmWithReason(page, "Pedido por error", `Cancelar 1 × ${name}`);
+    const dialog = other.getByRole("dialog", { name: `Cancelar ${name}` });
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Esta cuenta cambió en otra pantalla. Vuelve y revísala antes de cancelar.",
+    );
+    await dialog.getByRole("button", { name: "Volver" }).click();
+  }
+  await expect(order(other).getByTestId("order-total")).toHaveText("$65.00");
+  await expect(order(other).getByText("Coca Cola")).toHaveCount(0);
+});
+
 test.describe("en teléfono", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
