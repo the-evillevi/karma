@@ -13,6 +13,7 @@ import type {
   ProductChanges,
 } from "./menu.ts";
 import { emptyMenu } from "./menu.ts";
+import { changeQuantity } from "./order.ts";
 import type { OrderLine, OrderTotals } from "./order.ts";
 import type { Settlement } from "./payment.ts";
 
@@ -206,6 +207,33 @@ function groupOptionEdits(menu: MenuState, groupId: string): GroupOptionEdits {
     : { changes: {}, added: [] };
 }
 
+export function quantityOf(
+  quantities: Record<string, number>,
+  lineId: string,
+): number {
+  return Object.hasOwn(quantities, lineId) ? quantities[lineId] : 0;
+}
+
+function addQuantity(
+  quantities: Record<string, number>,
+  lineId: string,
+  delta: number,
+): Record<string, number> {
+  const changed = {
+    ...quantities,
+    [lineId]: quantityOf(quantities, lineId) + delta,
+  };
+  return Object.fromEntries(
+    Object.entries(changed).filter(([, quantity]) => quantity !== 0),
+  );
+}
+
+export function remainingQuantity(comanda: Comanda, lineId: string): number {
+  const captured =
+    comanda.lines.find((line) => line.lineId === lineId)?.quantity ?? 0;
+  return captured - quantityOf(comanda.cancelledQuantities, lineId);
+}
+
 function recordStatus(
   comanda: Comanda,
   status: PreparationStatus,
@@ -288,13 +316,11 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
           },
         };
         for (const line of event.lines) {
-          const sent = Object.hasOwn(order.sentQuantities, line.lineId)
-            ? order.sentQuantities[line.lineId]
-            : 0;
-          order.sentQuantities = {
-            ...order.sentQuantities,
-            [line.lineId]: sent + line.quantity,
-          };
+          order.sentQuantities = addQuantity(
+            order.sentQuantities,
+            line.lineId,
+            line.quantity,
+          );
         }
         break;
       }
@@ -337,8 +363,50 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         }
         break;
       }
-      case "line-cancelled":
-        throw new Error("not implemented");
+      case "line-cancelled": {
+        const order = next.orders[event.orderId];
+        const { lineId, quantity } = event;
+        const line = order.lines.find((item) => item.lineId === lineId);
+        if (!line) throw new Error(`Unknown line ${lineId}`);
+        next.orders = {
+          ...next.orders,
+          [event.orderId]: {
+            ...order,
+            lines: changeQuantity(order.lines, lineId, -quantity),
+            version: order.version + 1,
+            updatedAt: snapshot.at,
+            updatedBy: snapshot.actor,
+            sentQuantities: addQuantity(
+              order.sentQuantities,
+              lineId,
+              -quantity,
+            ),
+            cancelledLines: [
+              ...order.cancelledLines,
+              {
+                line: { ...line, quantity },
+                at: snapshot.at,
+                by: snapshot.actor,
+                reason: event.reason,
+              },
+            ],
+          },
+        };
+        for (const part of event.comandas) {
+          const comanda = next.comandas[part.comandaId];
+          comanda.updatedAt = snapshot.at;
+          comanda.cancelledQuantities = addQuantity(
+            comanda.cancelledQuantities,
+            lineId,
+            part.quantity,
+          );
+          const nothingLeft = comanda.lines.every(
+            (item) => remainingQuantity(comanda, item.lineId) === 0,
+          );
+          if (nothingLeft) recordStatus(comanda, "cancelled", snapshot.at);
+        }
+        break;
+      }
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

@@ -10,13 +10,58 @@ import {
   nextPreparationStatus,
   pendingComandas,
 } from "../../domain/comanda.ts";
-import type { Comanda } from "../../domain/journal.ts";
+import { remainingQuantity } from "../../domain/journal.ts";
+import type { Comanda, ComandaLine } from "../../domain/journal.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { timeOfDay, useNow } from "../clock.ts";
 import { useCommand, usePosState } from "../context.tsx";
 import { errorMessage } from "../errors.ts";
 import { StatusPill } from "../kitchen/StatusPill.tsx";
 import { useToast } from "../toast.tsx";
+
+function KitchenLine({
+  comanda,
+  line,
+}: {
+  comanda: Comanda;
+  line: ComandaLine;
+}) {
+  const remaining = remainingQuantity(comanda, line.lineId);
+  const cancelled = line.quantity - remaining;
+  return (
+    <li className="flex gap-3">
+      <div
+        className={cn(
+          "flex min-w-0 gap-3",
+          (remaining === 0 || comanda.status === "cancelled") && "line-through",
+        )}
+      >
+        <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
+          {remaining === 0 ? line.quantity : remaining}×
+        </span>
+        <div className="min-w-0">
+          <p className="text-base leading-tight font-medium">{line.name}</p>
+          {line.modifiers.length > 0 && (
+            <p className="text-sm">{line.modifiers.join(" · ")}</p>
+          )}
+          {line.note !== "" && (
+            <p className="mt-1 rounded-[var(--radius-sm)] bg-accent px-2 py-1 text-sm font-medium">
+              Nota: {line.note}
+            </p>
+          )}
+        </div>
+      </div>
+      {cancelled > 0 && (
+        <Badge variant="danger" className="ml-auto">
+          <Ban aria-hidden="true" />
+          <span>
+            {cancelled} {cancelled === 1 ? "cancelado" : "cancelados"}
+          </span>
+        </Badge>
+      )}
+    </li>
+  );
+}
 
 export function Kitchen() {
   const state = usePosState();
@@ -86,31 +131,13 @@ export function Kitchen() {
                   <StatusPill comanda={comanda} now={now} />
                 )}
               </div>
-              <ul
-                className={cn(
-                  "flex flex-col gap-2 border-y border-border py-3",
-                  comanda.status === "cancelled" && "line-through",
-                )}
-              >
+              <ul className="flex flex-col gap-2 border-y border-border py-3">
                 {comanda.lines.map((line) => (
-                  <li key={line.lineId} className="flex gap-3">
-                    <span className="min-w-8 text-lg leading-tight font-medium tabular-nums">
-                      {line.quantity}×
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-base leading-tight font-medium">
-                        {line.name}
-                      </p>
-                      {line.modifiers.length > 0 && (
-                        <p className="text-sm">{line.modifiers.join(" · ")}</p>
-                      )}
-                      {line.note !== "" && (
-                        <p className="mt-1 rounded-[var(--radius-sm)] bg-accent px-2 py-1 text-sm font-medium">
-                          Nota: {line.note}
-                        </p>
-                      )}
-                    </div>
-                  </li>
+                  <KitchenLine
+                    key={line.lineId}
+                    comanda={comanda}
+                    line={line}
+                  />
                 ))}
               </ul>
               {nextPreparationStatus(comanda.status) && (

@@ -36,6 +36,7 @@ import {
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
 import { tableNumbers } from "../../domain/tables.ts";
 import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
+import { CancelLineDialog } from "../cancel/CancelLineDialog.tsx";
 import { CheckoutDialog } from "../checkout/CheckoutDialog.tsx";
 import { Ticket } from "../checkout/Ticket.tsx";
 import { useCommand, useMenu, usePosState, useSession } from "../context.tsx";
@@ -87,6 +88,11 @@ export function Station() {
   const [charging, setCharging] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<{
     orderId: string;
+    returnFocus: HTMLElement;
+  } | null>(null);
+  const [cancellingLine, setCancellingLine] = useState<{
+    order: Order;
+    line: OrderLine;
     returnFocus: HTMLElement;
   } | null>(null);
   const [ticket, setTicket] = useState<Order | null>(null);
@@ -300,6 +306,12 @@ export function Station() {
         if (!busyRef.current)
           setEditing({ kind: "edit", product: productOf(menu, line), line });
       }}
+      onCancelSent={
+        mayCancel && account?.status === "open" && !changedElsewhere
+          ? (line, returnFocus) =>
+              setCancellingLine({ order: account, line, returnFocus })
+          : undefined
+      }
     />
   );
 
@@ -381,6 +393,13 @@ export function Station() {
           returnFocus={cancelling.returnFocus}
           onClose={() => setCancelling(null)}
           onCancelled={() => setSheetOpen(false)}
+        />
+      )}
+
+      {cancellingLine && (
+        <CancelLineDialog
+          {...cancellingLine}
+          onClose={() => setCancellingLine(null)}
         />
       )}
 

@@ -7,6 +7,7 @@ import type {
   PreparationStatus,
 } from "./journal.ts";
 import { can } from "./access.ts";
+import { quantityOf } from "./journal.ts";
 import { CommandRejectedError, requireNotVoid } from "./commands.ts";
 
 export const PREPARATION_STEPS: readonly PreparationStatus[] = [
@@ -40,9 +41,7 @@ export function nextPreparationStatus(
 }
 
 function sentQuantity(order: Order, lineId: string): number {
-  return Object.hasOwn(order.sentQuantities, lineId)
-    ? order.sentQuantities[lineId]
-    : 0;
+  return quantityOf(order.sentQuantities, lineId);
 }
 
 export function sendComanda(

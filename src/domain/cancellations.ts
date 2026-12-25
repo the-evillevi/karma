@@ -1,7 +1,9 @@
 import { can } from "./access.ts";
-import { pendingComandas } from "./comanda.ts";
+import { PREPARATION_STEPS, pendingComandas } from "./comanda.ts";
 import { CommandRejectedError, requireOpen } from "./commands.ts";
 import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
+import { quantityOf, remainingQuantity } from "./journal.ts";
+import { changeQuantity } from "./order.ts";
 
 export type CancelOrderInput = {
   orderId: string;
@@ -43,9 +45,61 @@ export type CancelLineInput = {
 };
 
 export function cancelLine(
-  ...args: [PosState, CommandMeta, CancelLineInput]
+  state: PosState,
+  meta: CommandMeta,
+  input: CancelLineInput,
 ): CommandBatch {
-  throw new Error(`not implemented: ${args.length}`);
+  requireCancelPermission(meta);
+  const order = findOrder(state, input.orderId);
+  requireOpen(order);
+  requireVersion(order, input.expectedVersion);
+  const reason = requireReason(input.reason);
+  const { lineId, quantity } = input;
+  if (
+    !Number.isSafeInteger(quantity) ||
+    quantity < 1 ||
+    quantity > quantityOf(order.sentQuantities, lineId)
+  ) {
+    throw new CommandRejectedError("invalid-cancel-quantity");
+  }
+  if (changeQuantity(order.lines, lineId, -quantity).length === 0) {
+    throw new CommandRejectedError("last-line");
+  }
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [
+      {
+        type: "line-cancelled",
+        orderId: input.orderId,
+        lineId,
+        quantity,
+        reason,
+        comandas: takeFromPendingComandas(state, input),
+      },
+    ],
+  };
+}
+
+function takeFromPendingComandas(
+  state: PosState,
+  { orderId, lineId, quantity }: CancelLineInput,
+): { comandaId: string; quantity: number }[] {
+  const leastProgressThenNewest = pendingComandas(state)
+    .filter((comanda) => comanda.orderId === orderId)
+    .reverse()
+    .sort(
+      (left, right) =>
+        PREPARATION_STEPS.indexOf(left.status) -
+        PREPARATION_STEPS.indexOf(right.status),
+    );
+  let missing = quantity;
+  return leastProgressThenNewest.flatMap((comanda) => {
+    const taken = Math.min(missing, remainingQuantity(comanda, lineId));
+    if (taken === 0) return [];
+    missing -= taken;
+    return [{ comandaId: comanda.comandaId, quantity: taken }];
+  });
 }
 
 export function cancelOrder(

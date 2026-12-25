@@ -17,6 +17,7 @@ type OrderPanelProps = {
   onChangeQuantity: (lineId: string, delta: number) => void;
   onRemove: (lineId: string) => void;
   onEdit: (line: OrderLine) => void;
+  onCancelSent?: (line: OrderLine, returnFocus: HTMLElement) => void;
 };
 
 export function itemCountLabel(count: number): string {
@@ -35,6 +36,7 @@ export function OrderPanel({
   onChangeQuantity,
   onRemove,
   onEdit,
+  onCancelSent,
 }: OrderPanelProps) {
   const totals = orderTotals(lines, taxRateBps);
 
@@ -133,6 +135,18 @@ export function OrderPanel({
                   </Button>
                 </div>
                 <div className="flex items-center gap-1">
+                  {onCancelSent && (sentQuantities[line.lineId] ?? 0) > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Cancelar ${line.name}`}
+                      onClick={(event) =>
+                        onCancelSent(line, event.currentTarget)
+                      }
+                    >
+                      Cancelar
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"

@@ -47,7 +47,7 @@ export function focusTarget(trigger: HTMLElement): HTMLElement | null {
   return trigger.isConnected ? trigger : document.getElementById(trigger.id);
 }
 
-export function useGuardedSave(onClose: () => void) {
+export function useGuardedSave(onSaved: (after: PosState) => void) {
   const run = useCommand();
   const toast = useToast();
   const [failure, setFailure] = useState("");
@@ -57,8 +57,7 @@ export function useGuardedSave(onClose: () => void) {
     if (busy) return;
     setBusy(true);
     try {
-      await run(command);
-      onClose();
+      onSaved(await run(command));
       toast.success(success);
     } catch (error) {
       setFailure(errorMessage(error));
