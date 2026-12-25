@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { openOrders } from "./accounts.ts";
-import { cancelLine, cancelOrder, voidSale } from "./cancellations.ts";
+import {
+  cancelLine,
+  cancelOrder,
+  unservedQuantity,
+  voidSale,
+} from "./cancellations.ts";
 import { closeSale, closedSales } from "./checkout.ts";
 import {
   PREPARATION_LABELS,
@@ -403,6 +408,41 @@ describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
     expect(state.comandas["c-2"].lines[0].quantity).toBe(1);
     expect(state.orders["o-1"].sentQuantities).toEqual({ l1: 2 });
     expect(state.orders["o-1"].cancelledLines).toHaveLength(1);
+
+    const paid = applyBatch(
+      state,
+      closeSale(
+        state,
+        meta("charge", luis, "10:40"),
+        {
+          orderId: "o-1",
+          tipCents: 0,
+          payment: { method: "cash", receivedCents: 13000 },
+        },
+        IVA,
+      ),
+    );
+    expect(paid.orders["o-1"]).toMatchObject({
+      status: "paid",
+      sale: { totals: { totalCents: 13000 }, settlement: { netCents: 13000 } },
+    });
+  });
+
+  it("counts only the units the kitchen has not served yet", () => {
+    const { state } = journalOf(
+      save("save-1", linesOf([latte])),
+      send("c-1"),
+      advance("c-1", "preparing"),
+      advance("c-1", "ready"),
+      advance("c-1", "served"),
+      save("save-2", linesOf([latte, 3])),
+      send("c-2"),
+    );
+    expect(unservedQuantity(state, "o-1", "l1")).toBe(2);
+    const next = applyBatch(state, cancelLatte()(state));
+    expect(unservedQuantity(next, "o-1", "l1")).toBe(1);
+    expect(unservedQuantity(next, "o-1", "missing")).toBe(0);
+    expect(unservedQuantity(next, "missing", "l1")).toBe(0);
   });
 
   it("applies the same rules as cancelling the account", () => {

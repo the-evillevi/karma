@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
-import { cancelOrder } from "../domain/cancellations.ts";
+import { cancelOrder, voidSale } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
-import { sendComanda } from "../domain/comanda.ts";
+import { advancePreparation, sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
 import type { CommandBatch, PosState } from "../domain/journal.ts";
 import type { PaymentMethod } from "../domain/payment.ts";
@@ -386,11 +386,10 @@ describe("EVL-125 [C] Anular una venta en pantalla", () => {
     goTo("#/ventas");
     await click(button("Anular A-0001"));
     const form = await dialog();
-    expect(
-      form
-        .getByRole("radio", { name: "Tarjeta manual" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(form.getByRole("radio", { name: "Tarjeta manual" })).toHaveProperty(
+      "checked",
+      true,
+    );
     await click(form.getByRole("button", { name: "Volver" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await annul("A-0001", "Cobro duplicado", "Efectivo");
@@ -455,5 +454,173 @@ describe("EVL-125 [D] Anulaciones en Ventas de hoy en pantalla", () => {
       screen.getByRole("list", { name: "Cancelaciones y anulaciones" })
         .textContent,
     ).toContain("El cliente se fue");
+  });
+});
+
+describe("Correcciones de la revisión de EVL-125", () => {
+  const lattesAndBrownie = (state: PosState) =>
+    saveOrder(state, meta("save", sofi), {
+      orderId: "o-1",
+      header: mesa(3),
+      lines: linesOf([latte, 2], [brownie]),
+    });
+
+  const reachServed = (["preparing", "ready", "served"] as const).map(
+    (to) => (state: PosState) =>
+      advancePreparation(state, meta(`to-${to}`, sofi, "10:10"), {
+        comandaId: "c-1",
+        to,
+      }),
+  );
+
+  const UNSAVED =
+    "Esta cuenta tiene cambios sin guardar. Guárdala o deja de editarla antes de cancelarla.";
+
+  it("does not cancel an account that has unsaved changes", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    await openAccount();
+    await click(button(/^Coca Cola/));
+    await click(button("Cancelar cuenta"));
+    await screen.findByText(UNSAVED);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    goTo("#/cuentas");
+    await click(button("Cancelar A-0001"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(orders(store)["o-1"].status).toBe("open");
+    expect(loadDraft().lines.map((line) => line.name)).toEqual([
+      "Latte",
+      "Brownie",
+      "Coca Cola",
+    ]);
+
+    goTo("#/");
+    await click(button("Quitar uno de Coca Cola"));
+    await click(button("Cancelar cuenta"));
+    expect(await screen.findByRole("dialog")).toBeDefined();
+  });
+
+  it("keeps an open ticket up to date when another tab voids the sale", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1")),
+    });
+    goTo("#/ventas");
+    await click(button("Ver ticket de A-0001"));
+    await screen.findByText("Venta A-0001 cobrada");
+    await act(async () => {
+      await store.run((state) =>
+        voidSale(state, today("void"), {
+          orderId: "o-1",
+          refundMethod: "cash",
+          reason: "Cobro duplicado",
+        }),
+      );
+    });
+    expect(screen.getByText("Venta A-0001 anulada")).toBeDefined();
+    expect(screen.getByText(/Venta anulada ·/)).toBeDefined();
+  });
+
+  it("keeps the table the account had when an item was cancelled", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    await act(async () => {
+      await store.run((state) =>
+        saveOrder(state, today("move"), {
+          orderId: "o-1",
+          header: mesa(4),
+          lines: state.orders["o-1"].lines,
+        }),
+      );
+    });
+    goTo("#/ventas");
+    const list = screen.getByRole("list", {
+      name: "Cancelaciones y anulaciones",
+    });
+    expect(list.textContent).toContain("Mesa 3");
+    expect(list.textContent).not.toContain("Mesa 4");
+  });
+
+  it("only promises a kitchen notice for units that were not served", async () => {
+    const first = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    expect((await dialog()).getByText(/Se avisa a cocina\./)).toBeDefined();
+    first.unmount();
+    window.localStorage.clear();
+    goTo("");
+
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent, ...reachServed),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    expect(
+      form.getByText(/Ya se entregó, así que cocina no recibe aviso\./),
+    ).toBeDefined();
+    expect(form.queryByText(/Se avisa a cocina/)).toBeNull();
+  });
+
+  it("moves the focus to the section heading when the button is gone", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent, ...soldToday("o-2")),
+    });
+    const heading = (name: string) => screen.getByRole("heading", { name });
+    goTo("#/ventas");
+    await annul("A-0002", "Cobro duplicado");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(heading("Ventas de hoy")),
+    );
+
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    let form = await dialog();
+    await click(form.getByRole("button", { name: "Cancelar uno más" }));
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 2 × Latte" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(heading("Cuenta A-0001")),
+    );
+
+    goTo("#/cuentas");
+    await click(button("Cancelar A-0001"));
+    form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "El cliente se fue");
+    await click(form.getByRole("button", { name: "Cancelar cuenta" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(heading("Cuentas abiertas")),
+    );
+  });
+
+  it("changes the refund method with the arrow keys", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(...soldToday("o-1")),
+    });
+    goTo("#/ventas");
+    await click(button("Anular A-0001"));
+    const form = await dialog();
+    await click(form.getByRole("radio", { name: "Efectivo" }));
+    await userEvent.keyboard("{ArrowRight}");
+    const card = form.getByRole("radio", { name: "Tarjeta manual" });
+    expect(card).toHaveProperty("checked", true);
+    expect(document.activeElement).toBe(card);
   });
 });

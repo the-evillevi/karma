@@ -80,6 +80,12 @@ export function voidSale(
   };
 }
 
+export function unservedQuantity(
+  ...args: [state: PosState, orderId: string, lineId: string]
+): number {
+  throw new Error(`not implemented: ${args.length}`);
+}
+
 export function cancelLine(
   state: PosState,
   meta: CommandMeta,
