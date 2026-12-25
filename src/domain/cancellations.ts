@@ -34,6 +34,20 @@ function requireVersion(order: Order, expected: number | undefined): void {
   }
 }
 
+export type CancelLineInput = {
+  orderId: string;
+  expectedVersion?: number;
+  lineId: string;
+  quantity: number;
+  reason: string;
+};
+
+export function cancelLine(
+  ...args: [PosState, CommandMeta, CancelLineInput]
+): CommandBatch {
+  throw new Error(`not implemented: ${args.length}`);
+}
+
 export function cancelOrder(
   state: PosState,
   meta: CommandMeta,

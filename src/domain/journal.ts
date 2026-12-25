@@ -78,6 +78,14 @@ export type PosEvent =
       reason: string;
       comandaIds: string[];
     }
+  | {
+      type: "line-cancelled";
+      orderId: string;
+      lineId: string;
+      quantity: number;
+      reason: string;
+      comandas: { comandaId: string; quantity: number }[];
+    }
   | { type: "tables-configured"; count: number }
   | { type: "product-updated"; productId: string; changes: ProductChanges }
   | { type: "product-created"; product: Product }
@@ -107,6 +115,8 @@ export type ClosedSale = {
 
 export type Cancellation = { at: string; by: Actor; reason: string };
 
+export type CancelledLine = Cancellation & { line: OrderLine };
+
 export type Order = {
   orderId: string;
   folio: string;
@@ -121,6 +131,7 @@ export type Order = {
   sentQuantities: Record<string, number>;
   sale: ClosedSale | null;
   cancellation: Cancellation | null;
+  cancelledLines: CancelledLine[];
 };
 
 export type Comanda = {
@@ -129,6 +140,7 @@ export type Comanda = {
   folio: string;
   header: OrderHeader;
   lines: ComandaLine[];
+  cancelledQuantities: Record<string, number>;
   status: PreparationStatus;
   statusHistory: StatusEntry[];
   sentAt: string;
@@ -243,6 +255,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               sentQuantities: {},
               sale: null,
               cancellation: null,
+              cancelledLines: [],
             };
         next.orders = { ...next.orders, [event.orderId]: order };
         if (!existing) {
@@ -266,6 +279,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
             folio: order.folio,
             header: structuredClone(order.header),
             lines: event.lines,
+            cancelledQuantities: {},
             status: "queued",
             statusHistory: [{ status: "queued", at: snapshot.at }],
             sentAt: snapshot.at,
@@ -323,6 +337,8 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         }
         break;
       }
+      case "line-cancelled":
+        throw new Error("not implemented");
       case "product-updated": {
         const existing = Object.hasOwn(next.menu.products, event.productId)
           ? next.menu.products[event.productId]

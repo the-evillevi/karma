@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { openOrders } from "./accounts.ts";
-import { cancelOrder } from "./cancellations.ts";
+import { cancelLine, cancelOrder } from "./cancellations.ts";
 import { closeSale } from "./checkout.ts";
 import {
   PREPARATION_LABELS,
@@ -250,5 +250,149 @@ describe("EVL-125 [A] Cancelar una cuenta abierta", () => {
       ),
     );
     expect(rejectionOf(() => cancel()(paid))).toBe("order-closed");
+  });
+});
+
+const cancelLatte =
+  (quantity = 1, commandId = "op-310") =>
+  (state: PosState) =>
+    cancelLine(state, meta(commandId, admin, "10:30"), {
+      orderId: "o-1",
+      lineId: "l1",
+      quantity,
+      reason: "Pedido por error",
+    });
+
+describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
+  const twoLattes = () =>
+    journalOf(save("save", linesOf([latte, 2])), send("c-1")).state;
+
+  it("[B] Admin quita una partida ya enviada a cocina", () => {
+    const before = twoLattes();
+    expect(orderTotals(before.orders["o-1"].lines, IVA).totalCents).toBe(13000);
+
+    const order = applyBatch(before, cancelLatte()(before)).orders["o-1"];
+
+    expect(order.status).toBe("open");
+    expect(order.lines).toEqual(linesOf([latte]));
+    expect(orderTotals(order.lines, IVA).totalCents).toBe(6500);
+    expect(order.sentQuantities).toEqual({ l1: 1 });
+    expect(order.version).toBe(before.orders["o-1"].version + 1);
+    expect(order.cancelledLines).toEqual([
+      {
+        line: linesOf([latte])[0],
+        at: "2026-11-15T10:30:00.000-06:00",
+        by: admin,
+        reason: "Pedido por error",
+      },
+    ]);
+  });
+
+  it("[B] Cocina se entera de la cancelación", () => {
+    const before = twoLattes();
+    const comanda = applyBatch(before, cancelLatte()(before)).comandas["c-1"];
+    expect(comanda.status).toBe("queued");
+    expect(comanda.lines[0].quantity).toBe(2);
+    expect(comanda.cancelledQuantities).toEqual({ l1: 1 });
+  });
+
+  it("cancels the comanda once nothing in it is left to prepare", () => {
+    const { state } = journalOf(
+      save("save-1", linesOf([latte, 2])),
+      send("c-1"),
+      save("save-2", linesOf([latte, 2], [brownie])),
+      cancelLatte(1, "op-1"),
+      cancelLatte(1, "op-2"),
+    );
+    expect(state.comandas["c-1"].status).toBe("cancelled");
+    expect(state.comandas["c-1"].cancelledQuantities).toEqual({ l1: 2 });
+    expect(state.orders["o-1"].lines.map((line) => line.name)).toEqual([
+      "Brownie",
+    ]);
+    expect(state.orders["o-1"].sentQuantities).toEqual({});
+    expect(pendingComandas(state)).toEqual([]);
+  });
+
+  it("takes the cancelled units from the comanda with the least progress", () => {
+    const { state } = journalOf(
+      save("save-1", linesOf([latte])),
+      send("c-old"),
+      advance("c-old", "preparing"),
+      save("save-2", linesOf([latte, 3])),
+      send("c-new"),
+      cancelLatte(1, "op-1"),
+    );
+    expect(state.comandas["c-new"].cancelledQuantities).toEqual({ l1: 1 });
+    expect(state.comandas["c-old"].cancelledQuantities).toEqual({});
+
+    const next = applyBatch(state, cancelLatte(1, "op-2")(state));
+    expect(next.comandas["c-new"].status).toBe("cancelled");
+    expect(next.comandas["c-old"].status).toBe("preparing");
+  });
+
+  it("corrects the account for served units without touching their comanda", () => {
+    const { state } = journalOf(
+      save("save", linesOf([latte, 2])),
+      send("c-1"),
+      advance("c-1", "preparing"),
+      advance("c-1", "ready"),
+      advance("c-1", "served"),
+      cancelLatte(),
+    );
+    expect(state.orders["o-1"].lines[0].quantity).toBe(1);
+    expect(state.comandas["c-1"].status).toBe("served");
+    expect(state.comandas["c-1"].cancelledQuantities).toEqual({});
+  });
+
+  it("lets the account be saved, sent and charged after the cancellation", () => {
+    const { state } = journalOf(
+      save("save-1", linesOf([latte, 2])),
+      send("c-1"),
+      cancelLatte(),
+      save("save-2", linesOf([latte, 2])),
+      send("c-2"),
+    );
+    expect(state.comandas["c-2"].lines[0].quantity).toBe(1);
+    expect(state.orders["o-1"].sentQuantities).toEqual({ l1: 2 });
+    expect(state.orders["o-1"].cancelledLines).toHaveLength(1);
+  });
+
+  it("applies the same rules as cancelling the account", () => {
+    const state = twoLattes();
+    const attempt = (
+      input: Partial<Parameters<typeof cancelLine>[2]>,
+      actor = admin,
+      current = state,
+    ) =>
+      rejectionOf(() =>
+        cancelLine(current, meta("op-310", actor), {
+          orderId: "o-1",
+          lineId: "l1",
+          quantity: 1,
+          reason: "Pedido por error",
+          ...input,
+        }),
+      );
+    expect(attempt({}, luis)).toBe("not-allowed");
+    expect(attempt({}, sofi)).toBe("not-allowed");
+    expect(attempt({ reason: " " })).toBe("reason-required");
+    expect(attempt({ expectedVersion: 9 })).toBe("account-changed");
+    for (const quantity of [0, -1, 0.5, 3, NaN]) {
+      expect(attempt({ quantity })).toBe("invalid-cancel-quantity");
+    }
+    expect(attempt({ lineId: "missing" })).toBe("invalid-cancel-quantity");
+    expect(attempt({ quantity: 2 })).toBe("last-line");
+    expect(attempt({}, admin, applyBatch(state, cancel()(state)))).toBe(
+      "order-cancelled",
+    );
+  });
+
+  it("does not cancel the line twice when the operation is retried", () => {
+    const { state, batches } = journalOf(
+      save("save", linesOf([latte, 2])),
+      send("c-1"),
+      cancelLatte(),
+    );
+    expect(replay([...batches, structuredClone(batches[2])])).toEqual(state);
   });
 });

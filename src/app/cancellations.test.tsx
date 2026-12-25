@@ -13,6 +13,7 @@ import {
   linesOf,
   mesa,
   meta,
+  mostrador,
   sofi,
 } from "../domain/testing.ts";
 import { App } from "./App.tsx";
@@ -177,5 +178,97 @@ describe("EVL-125 [A] Cancelar una cuenta en pantalla", () => {
     await renderApp(<App />, { as: "admin" });
     await click(button(/^Coca Cola/));
     expect(screen.queryByRole("button", { name: /^Cancelar/ })).toBeNull();
+  });
+});
+
+describe("EVL-125 [B] Cancelar partidas en pantalla", () => {
+  const twoLattes = (state: PosState) =>
+    saveOrder(state, meta("save", sofi), {
+      orderId: "o-1",
+      header: mostrador,
+      lines: linesOf([latte, 2]),
+    });
+
+  it("[B] Admin quita una partida ya enviada a cocina", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(twoLattes, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    expect(form.getByLabelText("Cantidad a cancelar").textContent).toBe("1");
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    expect(screen.getAllByTestId("order-total")[0].textContent).toBe("$65.00");
+    expect(screen.getByLabelText("Cantidad de Latte").textContent).toBe("1");
+    expect(screen.queryByTestId("account-changed")).toBeNull();
+    expect(orders(store)["o-1"].cancelledLines).toMatchObject([
+      { reason: "Pedido por error", by: { name: "Admin" } },
+    ]);
+  });
+
+  it("keeps products captured but not saved when a sent one is cancelled", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(twoLattes, sent),
+    });
+    await openAccount();
+    await click(button(/^Coca Cola/));
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    expect(screen.getAllByTestId("order-total")[0].textContent).toBe("$90.00");
+    await click(button("Guardar cuenta"));
+    await screen.findByText("Cuenta guardada · Mostrador");
+    expect(
+      orders(store)["o-1"].lines.map((line) => [line.name, line.quantity]),
+    ).toEqual([
+      ["Latte", 1],
+      ["Coca Cola", 1],
+    ]);
+  });
+
+  it("only lets the sent quantity be cancelled and explains the last line", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(twoLattes, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    const more = form.getByRole("button", { name: "Cancelar uno más" });
+    await click(more);
+    expect(more).toHaveProperty("disabled", true);
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 2 × Latte" }));
+    expect((await form.findByRole("alert")).textContent).toBe(
+      "La cuenta no puede quedar vacía. Cancela la cuenta completa.",
+    );
+    expect(orders(store)["o-1"].lines[0].quantity).toBe(2);
+  });
+
+  it("[B] Cocina se entera de la cancelación", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(twoLattes, sent),
+    });
+    await openAccount();
+    await click(button("Cancelar Latte"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Pedido por error");
+    await click(form.getByRole("button", { name: "Cancelar 1 × Latte" }));
+    await screen.findByText("1 × Latte cancelado de A-0001");
+    goTo("#/cocina");
+    const comanda = within(
+      screen.getByRole("listitem", { name: "Comanda A-0001" }),
+    );
+    expect(comanda.getByText("1×")).toBeDefined();
+    expect(comanda.getByText("1 cancelado")).toBeDefined();
+    expect(comanda.getByRole("button", { name: "Empezar" })).toBeDefined();
   });
 });

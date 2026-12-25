@@ -31,6 +31,9 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "order-closed": "Esta cuenta ya fue cobrada y no se puede modificar.",
   "order-cancelled": "Esta cuenta está cancelada y no se puede modificar.",
   "reason-required": "Escribe el motivo.",
+  "invalid-cancel-quantity":
+    "Elige una cantidad que ya se haya enviado a cocina.",
+  "last-line": "La cuenta no puede quedar vacía. Cancela la cuenta completa.",
   "account-changed":
     "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
   "unknown-order": "No se encontró la cuenta.",

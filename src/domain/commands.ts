@@ -17,6 +17,8 @@ export type CommandRejection =
   | "order-closed"
   | "order-cancelled"
   | "reason-required"
+  | "invalid-cancel-quantity"
+  | "last-line"
   | "account-changed"
   | "unknown-order"
   | "table-required"
