@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   NEXT_ACTION_LABELS,
   PREPARATION_LABELS,
+  acknowledgeCancellation,
   advancePreparation,
   kitchenComandas,
   nextPreparationStatus,
@@ -84,6 +85,16 @@ export function Kitchen() {
     }
   }
 
+  async function acknowledge({ comandaId }: Comanda) {
+    try {
+      await run((current, meta) =>
+        acknowledgeCancellation(current, meta, { comandaId }),
+      );
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
   return (
     <section className="flex w-full flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-baseline justify-between gap-3">
@@ -138,6 +149,15 @@ export function Kitchen() {
                   />
                 ))}
               </ul>
+              {comanda.status === "cancelled" && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => acknowledge(comanda)}
+                >
+                  Enterado
+                </Button>
+              )}
               {nextPreparationStatus(comanda.status) && (
                 <Button size="lg" onClick={() => advance(comanda)}>
                   {NEXT_ACTION_LABELS[comanda.status]}

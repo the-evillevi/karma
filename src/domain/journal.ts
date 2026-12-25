@@ -429,7 +429,11 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         break;
       }
       case "cancellation-acknowledged":
-        throw new Error("not implemented");
+        next.comandas[event.comandaId].acknowledged = {
+          at: snapshot.at,
+          by: snapshot.actor,
+        };
+        break;
       case "sale-voided":
         next.orders = {
           ...next.orders,

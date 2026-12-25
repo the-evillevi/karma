@@ -118,9 +118,28 @@ function isFinished(status: PreparationStatus): boolean {
 }
 
 export function acknowledgeCancellation(
-  ...args: [PosState, CommandMeta, { comandaId: string }]
+  state: PosState,
+  meta: CommandMeta,
+  input: { comandaId: string },
 ): CommandBatch {
-  throw new Error(`not implemented: ${args.length}`);
+  if (!can(meta.actor.role, "send-comanda")) {
+    throw new CommandRejectedError("not-allowed", "send-comanda");
+  }
+  const comanda = Object.hasOwn(state.comandas, input.comandaId)
+    ? state.comandas[input.comandaId]
+    : undefined;
+  if (!comanda) throw new CommandRejectedError("unknown-comanda");
+  if (comanda.status !== "cancelled") {
+    throw new CommandRejectedError("comanda-not-cancelled");
+  }
+  if (comanda.acknowledged) {
+    throw new CommandRejectedError("already-acknowledged");
+  }
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [{ type: "cancellation-acknowledged", comandaId: input.comandaId }],
+  };
 }
 
 export function pendingComandas(state: PosState): Comanda[] {
@@ -128,7 +147,10 @@ export function pendingComandas(state: PosState): Comanda[] {
 }
 
 export function kitchenComandas(state: PosState): Comanda[] {
-  return comandasInOrder(state, (comanda) => comanda.status !== "served");
+  return comandasInOrder(
+    state,
+    (comanda) => comanda.status !== "served" && comanda.acknowledged === null,
+  );
 }
 
 function comandasInOrder(
