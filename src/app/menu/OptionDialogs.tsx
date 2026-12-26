@@ -1,16 +1,11 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { addModifierOption, updateModifierOption } from "../../domain/menu.ts";
-import { parsePesos } from "../../domain/money.ts";
+import { parsePesos, pesosText } from "../../domain/money.ts";
 import { catalog } from "../catalog.ts";
 import { useMenu } from "../context.tsx";
 import { newId } from "../ids.ts";
-import {
-  Field,
-  ProductDialog,
-  pesosText,
-  useGuardedSave,
-} from "./ProductDialogs.tsx";
+import { Field, ProductDialog, useGuardedSave } from "./ProductDialogs.tsx";
 
 export function editOptionButtonId(groupId: string, optionId: string): string {
   return `editar-opcion-${groupId}-${optionId}`;

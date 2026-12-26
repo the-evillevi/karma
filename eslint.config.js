@@ -49,30 +49,38 @@ const noEffects = {
     "No effects in app code. Derive during render, handle it in the event, or subscribe with useSyncExternalStore.",
 };
 
+const optional =
+  ":matches(ChainExpression, TSNonNullExpression, LogicalExpression[operator='??'])";
+const orOptional = (node) =>
+  `:matches(${node}, ${optional}:has(> ${node}), ${optional}:has(> ${optional}:has(> ${node})))`;
+
 const cents =
-  ":matches(Identifier[name=/Cents$/], MemberExpression[property.name=/Cents$/], CallExpression[callee.name=/Cents$/])";
+  ":matches(Identifier[name=/(^c|C)ents$/], MemberExpression[property.name=/(^c|C)ents$/], CallExpression[callee.name=/Cents$/])";
 const noMoneyMath = {
   selector: [
-    `BinaryExpression[operator=/^[-+*\u002f]$/]:has(> ${cents})`,
-    `AssignmentExpression[operator=/^[-+*\u002f]=$/]:has(> ${cents})`,
-  ].join(", "),
+    "BinaryExpression[operator=/^[-+*\u002f]$/]",
+    "AssignmentExpression[operator=/^[-+*\u002f]=$/]",
+  ]
+    .map((math) => `${math}:has(> ${orOptional(cents)})`)
+    .join(", "),
   message:
     "Money is calculated in src/domain. Move this calculation there and call it.",
 };
 
-const copied = "[name=/^(order|account|sale|comanda)$/]";
+const account = "/^(order|account|sale|comanda)$/";
+const copied = `:matches(Identifier[name=${account}], MemberExpression[computed=false][property.name=${account}], MemberExpression[computed=true][object.property.name=/^(orders|comandas)$/])`;
 const noStaleCopies = {
   selector: [
-    "CallExpression[callee.name='useState'] TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]",
-    `CallExpression[callee.name='useState'] > Identifier.arguments${copied}`,
-    `CallExpression[callee.name='useState'] > ArrowFunctionExpression.arguments > Identifier.body${copied}`,
+    "CallExpression[callee.name='useState'] TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]:not(TSIndexedAccessType > *)",
+    `CallExpression[callee.name='useState'] > ${orOptional(copied)}`,
+    `CallExpression[callee.name='useState'] > ArrowFunctionExpression > ${orOptional(copied)}`,
   ].join(", "),
   message:
     "This copy goes stale when another tab changes it. Keep its id or version and read the current one from the state.",
 };
 
 const nativeRadios = {
-  selector: "JSXAttribute[name.name='role'][value.value='radio']",
+  selector: "JSXAttribute[name.name='role'] Literal[value='radio']",
   message:
     'Use <Choice> or <input type="radio">, which already answers to the arrow keys.',
 };

@@ -376,7 +376,9 @@ describe("EVL-119 [E] Grupos de modificadores", () => {
     expect(
       flavours
         .getAllByRole("radio")
-        .map((radio) => radio.textContent?.replace("+", " +")),
+        .map((radio) =>
+          radio.closest("label")?.textContent?.replace("+", " +"),
+        ),
     ).toEqual(["Fresa", "Mermelada de zarzamora c/ queso", "Nutella +$10.00"]);
     app.store.close();
   });

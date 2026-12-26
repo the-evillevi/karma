@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +27,7 @@ import type { ModifierSelection } from "../../domain/modifiers.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { unitCentsWith } from "../../domain/order.ts";
 import type { LineModifier, OrderLine } from "../../domain/order.ts";
+import { Choice } from "../choice.tsx";
 
 type ModifierDialogProps = {
   catalog: Catalog;
@@ -125,6 +126,7 @@ export function ModifierDialog({
   onCancel,
   onConfirm,
 }: ModifierDialogProps) {
+  const dialogId = useId();
   const captured = line?.modifiers ?? [];
   const groups = modifierGroupsFor(catalog, product).map((group) => ({
     ...group,
@@ -222,25 +224,45 @@ export function ModifierDialog({
                 <div className="flex flex-wrap gap-2">
                   {group.options.map((option) => {
                     const checked = chosen.includes(option.id);
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role={single ? "radio" : "checkbox"}
-                        aria-checked={checked}
-                        onClick={() => toggle(group, option.id)}
-                        className={cn(
-                          "inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 text-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
-                          checked &&
-                            "border-primary bg-primary font-medium text-primary-foreground",
-                        )}
-                      >
+                    const pick = () => toggle(group, option.id);
+                    const text = (
+                      <>
                         {option.name}
                         {option.priceDeltaCents > 0 && (
                           <span className="tabular-nums">
                             +{formatMXN(option.priceDeltaCents)}
                           </span>
                         )}
+                      </>
+                    );
+                    if (single) {
+                      return (
+                        <Choice
+                          key={option.id}
+                          name={`${dialogId}-${group.id}`}
+                          checked={checked}
+                          className="flex-row gap-2 px-3"
+                          onSelect={pick}
+                          onClear={group.min === 0 ? pick : undefined}
+                        >
+                          {text}
+                        </Choice>
+                      );
+                    }
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        onClick={pick}
+                        className={cn(
+                          "inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-button)] border border-border bg-card px-3 text-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
+                          checked &&
+                            "border-primary bg-primary font-medium text-primary-foreground",
+                        )}
+                      >
+                        {text}
                       </button>
                     );
                   })}
