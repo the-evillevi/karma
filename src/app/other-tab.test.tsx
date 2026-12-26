@@ -175,6 +175,10 @@ describe("EVL-204 [B] Un diálogo abierto respeta lo que hizo otra pestaña", ()
       } else {
         expect(document.body.textContent).not.toMatch(/(Cobra|Devuelve) \$/);
       }
+      expect(
+        screen.getByRole("region", { name: "Avisos", hidden: true })
+          .textContent,
+      ).toBe("");
       const notice = within(open).getByRole("alert").textContent;
       expect(notice).toMatch(/otra pantalla|cambió/);
       expect(notice).not.toMatch(/sin guardar/);

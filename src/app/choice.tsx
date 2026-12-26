@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 type ChoiceProps = {
@@ -20,6 +20,12 @@ export function Choice({
   onClear,
   children,
 }: ChoiceProps) {
+  function clearWithSpace(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== " " || !checked || !onClear) return;
+    event.preventDefault();
+    onClear();
+  }
+
   return (
     <label
       className={cn(
@@ -37,6 +43,7 @@ export function Choice({
         className="absolute inset-0 cursor-pointer appearance-none rounded-[inherit] outline-none"
         onChange={onSelect}
         onClick={checked ? onClear : undefined}
+        onKeyDown={clearWithSpace}
       />
       {children}
     </label>
