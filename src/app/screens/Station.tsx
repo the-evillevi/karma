@@ -40,7 +40,13 @@ import { CancelLineDialog } from "../cancel/CancelLineDialog.tsx";
 import { CheckoutDialog } from "../checkout/CheckoutDialog.tsx";
 import { Ticket } from "../checkout/Ticket.tsx";
 import { useCommand, useMenu, usePosState, useSession } from "../context.tsx";
-import { EMPTY_DRAFT, accountConflict, loadDraft, useDraft } from "../draft.ts";
+import {
+  EMPTY_DRAFT,
+  accountConflict,
+  discardDraftOf,
+  loadDraft,
+  useDraft,
+} from "../draft.ts";
 import type { Draft } from "../draft.ts";
 import { draftConflictMessage, errorMessage } from "../errors.ts";
 import { newId } from "../ids.ts";
@@ -104,8 +110,15 @@ export function Station() {
   const totals = orderTotals(lines, menu.taxRateBps);
   const account = draft.orderId ? state.orders[draft.orderId] : undefined;
   const sentQuantities = account?.sentQuantities ?? {};
+  const operating =
+    busy || charging !== null || cancelling !== null || cancellingLine !== null;
+  const closedElsewhere =
+    !operating && account !== undefined && account.status !== "open";
   const changedElsewhere =
-    account !== undefined && account.version !== draft.baseVersion;
+    closedElsewhere ||
+    (!operating &&
+      account !== undefined &&
+      account.version !== draft.baseVersion);
   const mayCharge = user ? can(user.role, "charge") : false;
   const mayCancel = user ? can(user.role, "cancel") : false;
 
@@ -209,13 +222,17 @@ export function Station() {
       setCharging(order.orderId);
     });
 
+  function leaveCheckout(order: Order) {
+    setCharging(null);
+    if (order.status !== "open") discardDraftOf(order.orderId, draft);
+  }
+
   async function confirmCharge(input: CloseSaleInput) {
-    const captured = loadDraft();
     await run((current, meta) =>
       closeSale(current, meta, input, menu.taxRateBps),
     );
     setCharging(null);
-    clearSavedDraft(captured.orderId === input.orderId ? captured : null);
+    discardDraftOf(input.orderId, draft);
     setTicketId(input.orderId);
   }
 
@@ -289,6 +306,7 @@ export function Station() {
       taxRateBps={menu.taxRateBps}
       sentQuantities={sentQuantities}
       changedElsewhere={changedElsewhere}
+      closedElsewhere={closedElsewhere}
       header={
         <HeaderEditor
           header={draft.header}
@@ -385,7 +403,7 @@ export function Station() {
         <CheckoutDialog
           order={chargingOrder}
           taxRateBps={menu.taxRateBps}
-          onCancel={() => setCharging(null)}
+          onCancel={() => leaveCheckout(chargingOrder)}
           onConfirm={confirmCharge}
           errorText={errorMessage}
         />

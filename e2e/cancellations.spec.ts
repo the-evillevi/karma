@@ -156,7 +156,12 @@ test("[B] Otra pestaña cancela la misma partida sin romper la pantalla", async 
   await other.goto("/");
   await signIn(other, PIN.admin);
 
+  const reopen = async () => {
+    await section(other, "Cuentas abiertas");
+    await other.getByRole("button", { name: "Abrir" }).click();
+  };
   for (const name of ["Coca Cola", "Latte"]) {
+    await reopen();
     for (const tab of [page, other]) {
       await order(tab)
         .getByRole("button", { name: `Cancelar ${name}` })
@@ -168,7 +173,9 @@ test("[B] Otra pestaña cancela la misma partida sin romper la pantalla", async 
       "Esta cuenta cambió en otra pantalla. Vuelve y revísala antes de cancelar.",
     );
     await dialog.getByRole("button", { name: "Volver" }).click();
+    await expect(order(other).getByTestId("account-changed")).toBeVisible();
   }
+  await reopen();
   await expect(order(other).getByTestId("order-total")).toHaveText("$65.00");
   await expect(order(other).getByText("Coca Cola")).toHaveCount(0);
 });

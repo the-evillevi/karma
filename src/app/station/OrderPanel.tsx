@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatMXN } from "../../domain/money.ts";
 import { lineTotalCents, orderTotals } from "../../domain/order.ts";
 import type { OrderLine } from "../../domain/order.ts";
+import { draftConflictMessage } from "../errors.ts";
 
 type OrderPanelProps = {
   lines: OrderLine[];
@@ -13,6 +14,7 @@ type OrderPanelProps = {
   title?: string;
   sentQuantities?: Record<string, number>;
   changedElsewhere?: boolean;
+  closedElsewhere?: boolean;
   header?: ReactNode;
   actions?: ReactNode;
   onChangeQuantity: (lineId: string, delta: number) => void;
@@ -40,6 +42,7 @@ export function OrderPanel({
   title = "Orden actual",
   sentQuantities = {},
   changedElsewhere = false,
+  closedElsewhere = false,
   header,
   actions,
   onChangeQuantity,
@@ -71,8 +74,9 @@ export function OrderPanel({
           className="mx-4 mb-2 flex items-start gap-2 rounded-[var(--radius-control)] bg-danger px-3 py-2 text-sm font-medium text-danger-foreground"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas
-          abiertas.
+          {closedElsewhere
+            ? "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva. Si tenías cambios sin guardar, anótalos: se pierden al empezarla."
+            : draftConflictMessage("changed-elsewhere")}
         </p>
       )}
 

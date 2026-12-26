@@ -325,7 +325,7 @@ describe("EVL-194 [A] Avisos con el Toast: revisión", () => {
     const line = panel().getByTestId("account-changed");
     expect(line.getAttribute("role")).toBe("status");
     expect(line.textContent).toBe(
-      "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas.",
+      "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
     );
     expect(line.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
 
