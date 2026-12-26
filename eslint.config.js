@@ -132,7 +132,7 @@ const noStaleCopies = {
           context.report({ node, messageId: "staleCopy" });
         }
       },
-      "CallExpression[callee.name='useState'] TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]"(
+      "CallExpression[callee.name='useState'] > TSTypeParameterInstantiation TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]"(
         node,
       ) {
         const { parent } = node;
