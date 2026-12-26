@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatMXN } from "../../domain/money.ts";
 import { lineTotalCents, orderTotals } from "../../domain/order.ts";
 import type { OrderLine } from "../../domain/order.ts";
+import { draftConflictMessage } from "../errors.ts";
 
 type OrderPanelProps = {
   lines: OrderLine[];
@@ -74,8 +75,8 @@ export function OrderPanel({
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {closedElsewhere
-            ? "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva."
-            : "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla."}
+            ? "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva. Si tenías cambios sin guardar, anótalos: se pierden al empezarla."
+            : draftConflictMessage("changed-elsewhere")}
         </p>
       )}
 

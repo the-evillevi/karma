@@ -42,6 +42,16 @@ export function Accounts() {
       );
       return;
     }
+    const beingEdited = draft.lines.length > 0;
+    if (beingEdited && draft.baseVersion === order.version) {
+      navigate("/");
+      return;
+    }
+    if (beingEdited) {
+      toast.error(
+        "Se abrió la versión actual de la cuenta. Si tenías cambios sin guardar, vuelve a capturarlos.",
+      );
+    }
     setDraft({
       orderId,
       baseVersion: order.version,

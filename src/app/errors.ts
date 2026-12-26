@@ -39,7 +39,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
     "Esta cuenta aún no se cobra. Cancélala desde Cuentas abiertas.",
   "sale-voided": "Esta venta ya está anulada.",
   "account-changed":
-    "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
+    "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
   "unknown-order": "No se encontró la cuenta.",
   "table-required": "Elige una mesa.",
   "table-unavailable": "Esa mesa no está disponible.",

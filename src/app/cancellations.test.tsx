@@ -872,7 +872,7 @@ describe("Correcciones de la revisión de EVL-125", () => {
     await openAccount();
     await cancelInAnotherTab(storage, "l1", 1);
     await click(button("Cancelar cuenta"));
-    await screen.findByText(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
     );
     expect(screen.queryByRole("dialog")).toBeNull();
