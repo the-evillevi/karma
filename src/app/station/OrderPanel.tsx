@@ -75,7 +75,7 @@ export function OrderPanel({
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {closedElsewhere
             ? "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva."
-            : "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas."}
+            : "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla."}
         </p>
       )}
 

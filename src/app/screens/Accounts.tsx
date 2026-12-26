@@ -34,8 +34,11 @@ export function Accounts() {
   function open(orderId: string) {
     const order = state.orders[orderId];
     if (draft.lines.length > 0 && draft.orderId !== orderId) {
+      const captured = draft.orderId ? state.orders[draft.orderId] : undefined;
       toast.error(
-        "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.",
+        captured && captured.status !== "open"
+          ? "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra."
+          : "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.",
       );
       return;
     }

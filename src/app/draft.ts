@@ -58,7 +58,7 @@ function readStoredText(): string | null {
 function takeOverOrderOfPreviousVersion(): string | null {
   const text = window.localStorage.getItem(STORAGE_KEY);
   if (text === null) return null;
-  window.sessionStorage.setItem(STORAGE_KEY, text);
+  keepAcrossReloadsIfStorageAllows(text);
   window.localStorage.removeItem(STORAGE_KEY);
   return text;
 }
@@ -79,13 +79,13 @@ export function loadDraft(): Draft {
 
 export function storeDraft(draft: Draft): void {
   cached = draft;
-  keepAcrossReloadsIfStorageAllows(draft);
+  keepAcrossReloadsIfStorageAllows(JSON.stringify(draft));
   for (const listener of listeners) listener();
 }
 
-function keepAcrossReloadsIfStorageAllows(draft: Draft): void {
+function keepAcrossReloadsIfStorageAllows(text: string): void {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+    window.sessionStorage.setItem(STORAGE_KEY, text);
   } catch {
     return;
   }
