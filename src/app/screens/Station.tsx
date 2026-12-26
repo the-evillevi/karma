@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,8 +44,11 @@ import {
   EMPTY_DRAFT,
   accountConflict,
   discardDraftOf,
+  isDraftLocked,
   loadDraft,
   useDraft,
+  useDraftLocked,
+  whileDraftLocked,
 } from "../draft.ts";
 import type { Draft } from "../draft.ts";
 import { draftConflictMessage, errorMessage } from "../errors.ts";
@@ -102,8 +105,7 @@ export function Station() {
     returnFocus: HTMLElement;
   } | null>(null);
   const [ticketId, setTicketId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  const busy = useDraftLocked();
   const chargingOrder = charging ? state.orders[charging] : undefined;
 
   const { lines } = draft;
@@ -123,12 +125,12 @@ export function Station() {
   const mayCancel = user ? can(user.role, "cancel") : false;
 
   function setLines(next: OrderLine[]) {
-    if (busyRef.current) return;
+    if (isDraftLocked()) return;
     setDraft({ ...draft, lines: next });
   }
 
   function pick(product: Product) {
-    if (busyRef.current) return;
+    if (isDraftLocked()) return;
     if (modifierGroupsFor(menu, product).length > 0) {
       setEditing({ kind: "add", product });
       return;
@@ -137,7 +139,7 @@ export function Station() {
   }
 
   function confirmLine(modifiers: LineModifier[], note: string) {
-    if (!editing || busyRef.current) return;
+    if (!editing || isDraftLocked()) return;
     try {
       setLines(
         editing.kind === "add"
@@ -183,16 +185,10 @@ export function Station() {
   }
 
   async function attempt(action: () => Promise<void>) {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
     try {
-      await action();
+      await whileDraftLocked(action);
     } catch (error) {
       toast.error(errorMessage(error));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
     }
   }
 
@@ -237,7 +233,7 @@ export function Station() {
   }
 
   function startNewAccount() {
-    if (!busyRef.current) setDraft(EMPTY_DRAFT);
+    if (!isDraftLocked()) setDraft(EMPTY_DRAFT);
   }
 
   function startCancelling(order: Order, returnFocus: HTMLElement) {
@@ -312,20 +308,20 @@ export function Station() {
           header={draft.header}
           tables={tableNumbers(state)}
           onChange={(header) => {
-            if (busyRef.current) return;
+            if (isDraftLocked()) return;
             setDraft({ ...draft, header });
           }}
         />
       }
       actions={actions}
       onChangeQuantity={(lineId, delta) => {
-        if (!busyRef.current) setLines(changeQuantity(lines, lineId, delta));
+        if (!isDraftLocked()) setLines(changeQuantity(lines, lineId, delta));
       }}
       onRemove={(lineId) => {
-        if (!busyRef.current) setLines(removeLine(lines, lineId));
+        if (!isDraftLocked()) setLines(removeLine(lines, lineId));
       }}
       onEdit={(line) => {
-        if (!busyRef.current)
+        if (!isDraftLocked())
           setEditing({ kind: "edit", product: productOf(menu, line), line });
       }}
       onCancelSent={

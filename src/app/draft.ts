@@ -42,6 +42,7 @@ function isDraft(value: unknown): value is Draft {
 }
 
 let cached: Draft | null = null;
+let locked = false;
 const listeners = new Set<() => void>();
 
 function readStoredText(): string | null {
@@ -80,7 +81,32 @@ export function loadDraft(): Draft {
 export function storeDraft(draft: Draft): void {
   cached = draft;
   keepAcrossReloadsIfStorageAllows(JSON.stringify(draft));
+  notify();
+}
+
+function notify(): void {
   for (const listener of listeners) listener();
+}
+
+function setLocked(next: boolean): void {
+  locked = next;
+  notify();
+}
+
+export function isDraftLocked(): boolean {
+  return locked;
+}
+
+export async function whileDraftLocked(
+  action: () => Promise<void>,
+): Promise<void> {
+  if (locked) return;
+  setLocked(true);
+  try {
+    await action();
+  } finally {
+    setLocked(false);
+  }
 }
 
 function keepAcrossReloadsIfStorageAllows(text: string): void {
@@ -151,6 +177,7 @@ export function removeCancelledLine(
 
 export function resetDraftCache(): void {
   cached = null;
+  locked = false;
 }
 
 function subscribe(listener: () => void): () => void {
@@ -162,4 +189,8 @@ export function useDraft(): [Draft, (next: Draft) => void] {
   const draft = useSyncExternalStore(subscribe, loadDraft);
   const update = useCallback((next: Draft) => storeDraft(next), []);
   return [draft, update];
+}
+
+export function useDraftLocked(): boolean {
+  return useSyncExternalStore(subscribe, isDraftLocked);
 }
