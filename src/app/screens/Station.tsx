@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -214,8 +215,10 @@ export function Station() {
   const startCharge = () =>
     attempt(async () => {
       const { order } = await save();
-      setSheetOpen(false);
-      setCharging(order.orderId);
+      flushSync(() => {
+        setSheetOpen(false);
+        setCharging(order.orderId);
+      });
     });
 
   function leaveCheckout(order: Order) {
