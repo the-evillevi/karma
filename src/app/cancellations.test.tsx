@@ -911,33 +911,132 @@ describe("Correcciones de la revisión de EVL-125", () => {
     expect(loadDraft()).toMatchObject({ orderId: "o-1", lines: [] });
   });
 
-  it("EVL-203 never blames another tab for this tab's own payment", async () => {
-    const storage = await storageWith(saved);
-    await renderApp(<App />, {
-      as: "admin",
-      storage: {
-        ...storage,
-        exclusive: (task) =>
-          storage.exclusive(async () => {
-            const result = await task();
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            return result;
-          }),
+  const ownOperations: { how: string; operate: () => Promise<unknown> }[] = [
+    {
+      how: "charging",
+      operate: async () => {
+        await click(button(/^Cobrar/));
+        const checkout = await dialog();
+        await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+        await click(checkout.getByRole("button", { name: "Registrar pago" }));
+        return screen.findByRole("article", { name: "Ticket A-0001" });
       },
+    },
+    {
+      how: "saving",
+      operate: async () => {
+        await click(button("Guardar cuenta"));
+        return screen.findByText("Cuenta guardada · Mesa 3");
+      },
+    },
+    {
+      how: "cancelling",
+      operate: async () => {
+        await click(button("Cancelar cuenta"));
+        const form = await dialog();
+        await userEvent.type(form.getByLabelText("Motivo"), "Se fueron");
+        await click(form.getByRole("button", { name: "Cancelar cuenta" }));
+        return screen.findByText("Cuenta A-0001 cancelada");
+      },
+    },
+  ];
+
+  it.each(ownOperations)(
+    "EVL-203 never blames another tab while this tab is $how the account",
+    async ({ operate }) => {
+      const storage = await storageWith(saved);
+      await renderApp(<App />, {
+        as: "admin",
+        storage: {
+          ...storage,
+          exclusive: (task) =>
+            storage.exclusive(async () => {
+              const result = await task();
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              return result;
+            }),
+        },
+      });
+      await openAccount();
+      const notices: string[] = [];
+      const watcher = new MutationObserver(() =>
+        notices.push(
+          screen.queryByTestId("account-changed")?.textContent ?? "",
+        ),
+      );
+      watcher.observe(document.body, { childList: true, subtree: true });
+      await operate();
+      watcher.disconnect();
+      expect(notices.join("")).toBe("");
+    },
+  );
+
+  it("EVL-203 keeps an item captured while the account is still being cancelled", async () => {
+    const { storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    await openAccount();
+    await click(button("Cancelar cuenta"));
+    const form = await dialog();
+    await userEvent.type(form.getByLabelText("Motivo"), "Se fueron");
+    const release = holdSaves(storage);
+    await click(form.getByRole("button", { name: "Cancelar cuenta" }));
+    goTo("#/cuentas");
+    goTo("#/");
+    await click(button(/^Coca Cola/));
+    await release();
+    await screen.findByText("Cuenta A-0001 cancelada");
+    expect(loadDraft().lines.map((line) => line.name)).toContain("Coca Cola");
+  });
+
+  it("EVL-203 keeps an item captured while the account is still being charged", async () => {
+    const { storage, store } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
     });
     await openAccount();
     await click(button(/^Cobrar/));
     const checkout = await dialog();
     await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
-    const notices: string[] = [];
-    const watcher = new MutationObserver(() =>
-      notices.push(screen.queryByTestId("account-changed")?.textContent ?? ""),
-    );
-    watcher.observe(document.body, { childList: true, subtree: true });
+    const release = holdSaves(storage);
     await click(checkout.getByRole("button", { name: "Registrar pago" }));
-    await screen.findByRole("article", { name: "Ticket A-0001" });
-    watcher.disconnect();
-    expect(notices.join("")).toBe("");
+    goTo("#/cuentas");
+    goTo("#/");
+    await click(button(/^Coca Cola/));
+    await release();
+    await waitFor(() =>
+      expect(store.getState().orders["o-1"].status).toBe("paid"),
+    );
+    expect(loadDraft().lines.map((line) => line.name)).toContain("Coca Cola");
+  });
+
+  it("EVL-203 asks to reopen a changed account before opening another one", async () => {
+    const { storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent, (state) =>
+        saveOrder(state, meta("save-2", sofi), {
+          orderId: "o-2",
+          header: mesa(4),
+          lines: linesOf([latte]),
+        }),
+      ),
+    });
+    const openFromList = async (folio: string) => {
+      goTo("#/cuentas");
+      const card = within(
+        screen.getByRole("listitem", { name: `Cuenta ${folio}` }),
+      );
+      await click(card.getByRole("button", { name: "Abrir" }));
+    };
+    await openFromList("A-0001");
+    await screen.findByRole("heading", { name: "Cuenta A-0001" });
+    await cancelInAnotherTab(storage, "l1", 1);
+    await openFromList("A-0002");
+    await screen.findByText(
+      "La cuenta que tenías en Venta cambió en otra pantalla. Ábrela de nuevo antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
+    );
+    expect(loadDraft().orderId).toBe("o-1");
   });
 
   it("EVL-203 says unsaved items must be added again after opening the version another tab saved", async () => {
