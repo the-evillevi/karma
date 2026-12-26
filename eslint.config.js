@@ -96,6 +96,16 @@ const noMoneyMath = {
   },
 };
 
+const accountType =
+  "TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]";
+const declaredAccountTypes = [
+  `> TSTypeParameterInstantiation ${accountType}`,
+  `> TSAsExpression > ${accountType}`,
+  `> TSAsExpression > .typeAnnotation ${accountType}`,
+]
+  .map((path) => `CallExpression[callee.name='useState'] ${path}`)
+  .join(", ");
+
 const noStaleCopies = {
   meta: {
     type: "problem",
@@ -132,9 +142,7 @@ const noStaleCopies = {
           context.report({ node, messageId: "staleCopy" });
         }
       },
-      "CallExpression[callee.name='useState'] > :matches(TSTypeParameterInstantiation, TSAsExpression) TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]:not(ArrowFunctionExpression *)"(
-        node,
-      ) {
+      [declaredAccountTypes](node) {
         const { parent } = node;
         const field =
           parent.type === "TSIndexedAccessType" &&
