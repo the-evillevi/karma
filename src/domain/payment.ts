@@ -64,3 +64,7 @@ export function settle(
     canConfirm: pendingCents === 0,
   };
 }
+
+export function quickCashCents(_amountDueCents: number): number[] {
+  throw new Error("not implemented");
+}

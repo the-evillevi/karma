@@ -43,3 +43,7 @@ export function parsePesos(text: string): number | null {
   if (!match) return null;
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
+
+export function pesosText(_cents: number): string {
+  throw new Error("not implemented");
+}

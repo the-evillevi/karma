@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { PaymentRejectedError, settle } from "./payment.ts";
+import { PaymentRejectedError, quickCashCents, settle } from "./payment.ts";
 import type { PaymentInput, PaymentRejection } from "./payment.ts";
 import { amountDue } from "./tip.ts";
 
@@ -84,5 +84,15 @@ describe("EVL-123 [B] Un solo pago", () => {
     expect(() => settle(due, { method: "cash", receivedCents: paid })).toThrow(
       RangeError,
     );
+  });
+});
+
+describe("EVL-204 [A] Efectivo rápido", () => {
+  it.each([
+    { due: 6500, offers: [6500, 10000, 20000, 50000] },
+    { due: 13000, offers: [13000, 15000, 20000, 50000] },
+    { due: 20000, offers: [20000, 50000] },
+  ])("offers the exact amount and round bills for $due", ({ due, offers }) => {
+    expect(quickCashCents(due)).toEqual(offers);
   });
 });
