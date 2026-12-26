@@ -7,6 +7,7 @@ type ChoiceProps = {
   label?: string;
   className?: string;
   onSelect: () => void;
+  onClear?: () => void;
   children: ReactNode;
 };
 
@@ -16,6 +17,7 @@ export function Choice({
   label,
   className,
   onSelect,
+  onClear,
   children,
 }: ChoiceProps) {
   return (
@@ -34,6 +36,7 @@ export function Choice({
         aria-label={label}
         className="absolute inset-0 cursor-pointer appearance-none rounded-[inherit] outline-none"
         onChange={onSelect}
+        onClick={checked ? onClear : undefined}
       />
       {children}
     </label>

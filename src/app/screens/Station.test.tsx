@@ -133,8 +133,8 @@ describe("EVL-120 [B] Hoja de modificadores", () => {
     );
     expect(milk.getByText(/Obligatorio/)).toBeDefined();
     expect(
-      milk.getByRole("radio", { name: "Entera" }).getAttribute("aria-checked"),
-    ).toBe("true");
+      milk.getByRole<HTMLInputElement>("radio", { name: "Entera" }).checked,
+    ).toBe(true);
     expect(milk.getByRole("radio", { name: /^Avena/ })).toBeDefined();
     const shots = within(dialog.getByRole("group", { name: "Shot de sabor" }));
     expect(shots.getByText(/Opcional/)).toBeDefined();

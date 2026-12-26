@@ -16,7 +16,11 @@ import type { Order } from "../../domain/journal.ts";
 import { formatMXN, parsePesos } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { orderTotals } from "../../domain/order.ts";
-import { PaymentRejectedError, settle } from "../../domain/payment.ts";
+import {
+  PaymentRejectedError,
+  quickCashCents,
+  settle,
+} from "../../domain/payment.ts";
 import type { PaymentMethod, Settlement } from "../../domain/payment.ts";
 import {
   amountDue,
@@ -123,17 +127,7 @@ export function CheckoutDialog({
     }
   }
 
-  const quickCash =
-    due === null
-      ? []
-      : [
-          ...new Set([
-            due,
-            ...[5000, 10000, 20000, 50000].map(
-              (bill) => Math.ceil(due / bill) * bill,
-            ),
-          ]),
-        ].slice(0, 4);
+  const quickCash = due === null ? [] : quickCashCents(due);
 
   if (order.status !== "open" && !busy) {
     return (

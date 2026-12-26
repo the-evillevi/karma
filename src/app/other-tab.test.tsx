@@ -115,6 +115,9 @@ const dialogs: Record<string, () => Promise<void> | void> = {
   charge: async () => {
     await openAccount();
     press(/^Cobrar/);
+    const checkout = within(await screen.findByRole("dialog"));
+    fireEvent.click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+    checkout.getByText(/^Cobra \$130\.00 en la terminal/);
   },
   "void the sale": () => {
     goTo("#/ventas");
@@ -168,6 +171,7 @@ describe("EVL-204 [B] Un diálogo abierto respeta lo que hizo otra pestaña", ()
             "$65.00",
           ),
         );
+        expect(open.textContent).toContain("Cobra $65.00 en la terminal");
       } else {
         expect(open.textContent).not.toMatch(/(Cobra|Devuelve) \$/);
       }

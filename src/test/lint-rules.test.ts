@@ -19,6 +19,8 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "export const due = (totalCents, tipCents) => totalCents + tipCents;",
     "export const twice = (line) => lineTotalCents(line) / 2;",
     "export const add = (sum, tipCents) => { sum += tipCents; return sum; };",
+    "export const pesos = (cents) => cents / 100;",
+    "export const tip = (order) => (order.sale?.tipCents ?? 0) * 2;",
   ])("[A] Una pantalla no calcula dinero: %s", async (code) => {
     expect(await inScreen(code)).toEqual([
       "Money is calculated in src/domain. Move this calculation there and call it.",
@@ -30,6 +32,9 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "const [open] = useState<{ sale: ClosedSale } | null>(null);",
     "const [open] = useState(order);",
     "const [open] = useState(() => comanda);",
+    "const [open] = useState(state.orders[id]);",
+    "const [open] = useState(() => state.comandas[id] ?? null);",
+    "const [open] = useState(order.sale);",
   ])(
     "[A] Una pantalla no guarda una copia de una cuenta: %s",
     async (statement) => {
@@ -39,12 +44,11 @@ describe("EVL-204 [A] Reglas de lint", () => {
     },
   );
 
-  it("[A] Una opción única usa el control nativo", async () => {
-    expect(
-      await inScreen(
-        'export const pick = <button role="radio" aria-checked>Mesa</button>;',
-      ),
-    ).toEqual([
+  it.each([
+    'export const pick = <button role="radio" aria-checked>Mesa</button>;',
+    'export const pick = <button role={one ? "radio" : "checkbox"}>Mesa</button>;',
+  ])("[A] Una opción única usa el control nativo: %s", async (code) => {
+    expect(await inScreen(code)).toEqual([
       'Use <Choice> or <input type="radio">, which already answers to the arrow keys.',
     ]);
   });
@@ -58,7 +62,7 @@ describe("EVL-204 [A] Reglas de lint", () => {
     ).toEqual([]);
     expect(
       await inScreen(
-        "function useIt() { const [open] = useState<string | null>(null); const [version] = useState(order.version); }",
+        'function useIt() { const [open] = useState<Order["orderId"] | null>(null); const [version] = useState(order.version); const [at] = useState(state.orders[id].version); }',
       ),
     ).toEqual([]);
   });
