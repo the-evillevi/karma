@@ -894,6 +894,52 @@ describe("Correcciones de la revisión de EVL-125", () => {
     expect(loadDraft()).toEqual(captured);
   });
 
+  it("EVL-203 keeps an unsaved removal when the same account is opened again", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith((state) =>
+        saveOrder(state, meta("save", sofi), {
+          orderId: "o-1",
+          header: mesa(3),
+          lines: linesOf([latte]),
+        }),
+      ),
+    });
+    await openAccount();
+    await click(button("Eliminar Latte"));
+    await openAccount();
+    expect(loadDraft()).toMatchObject({ orderId: "o-1", lines: [] });
+  });
+
+  it("EVL-203 never blames another tab for this tab's own payment", async () => {
+    const storage = await storageWith(saved);
+    await renderApp(<App />, {
+      as: "admin",
+      storage: {
+        ...storage,
+        exclusive: (task) =>
+          storage.exclusive(async () => {
+            const result = await task();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return result;
+          }),
+      },
+    });
+    await openAccount();
+    await click(button(/^Cobrar/));
+    const checkout = await dialog();
+    await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+    const notices: string[] = [];
+    const watcher = new MutationObserver(() =>
+      notices.push(screen.queryByTestId("account-changed")?.textContent ?? ""),
+    );
+    watcher.observe(document.body, { childList: true, subtree: true });
+    await click(checkout.getByRole("button", { name: "Registrar pago" }));
+    await screen.findByRole("article", { name: "Ticket A-0001" });
+    watcher.disconnect();
+    expect(notices.join("")).toBe("");
+  });
+
   it("EVL-203 says unsaved items must be added again after opening the version another tab saved", async () => {
     const { storage } = await renderApp(<App />, {
       as: "admin",
@@ -947,7 +993,7 @@ describe("Correcciones de la revisión de EVL-125", () => {
     goTo("#/cuentas");
     await click(button("Abrir"));
     await screen.findByText(
-      "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra.",
+      "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al empezarla.",
     );
     expect(loadDraft().orderId).toBe("o-1");
   });
