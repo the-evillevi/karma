@@ -873,13 +873,43 @@ describe("Correcciones de la revisión de EVL-125", () => {
     await cancelInAnotherTab(storage, "l1", 1);
     await click(button("Cancelar cuenta"));
     await screen.findByText(
-      "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
+      "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
     );
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await openAccount();
     await click(button("Cancelar cuenta"));
     expect(await screen.findByRole("dialog")).toBeDefined();
+  });
+
+  it("EVL-203 keeps unsaved items when the same account is opened again", async () => {
+    await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved),
+    });
+    await openAccount();
+    await click(button(/^Coca Cola/));
+    const captured = loadDraft();
+    await openAccount();
+    expect(loadDraft()).toEqual(captured);
+  });
+
+  it("EVL-203 says unsaved items must be added again after opening the version another tab saved", async () => {
+    const { storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(lattesAndBrownie, sent),
+    });
+    await openAccount();
+    await click(button(/^Coca Cola/));
+    goTo("#/cuentas");
+    await cancelInAnotherTab(storage, "l1", 1);
+    await openAccount();
+    await screen.findByText(
+      "Se abrió la versión actual de la cuenta. Si tenías cambios sin guardar, vuelve a capturarlos.",
+    );
+    expect(loadDraft().lines.map((line) => line.name)).not.toContain(
+      "Coca Cola",
+    );
   });
 
   it("EVL-203 says the account is closed when another tab charged it", async () => {
@@ -890,7 +920,7 @@ describe("Correcciones de la revisión de EVL-125", () => {
     await openAccount();
     await inAnotherTab(storage, chargeMesa3);
     expect(screen.getByTestId("account-changed").textContent).toBe(
-      "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva.",
+      "Esta cuenta se cerró en otra pantalla. Empieza una cuenta nueva. Si tenías cambios sin guardar, anótalos: se pierden al empezarla.",
     );
   });
 

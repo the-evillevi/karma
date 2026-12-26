@@ -127,7 +127,7 @@ describe("Review regressions", () => {
       await click(button("Guardar cuenta"));
       await waitFor(() =>
         expect(avisos().getByRole("alert").textContent).toBe(
-          "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas para ver la versión actual.",
+          "Esta cuenta cambió en otra pantalla. Ábrela de nuevo desde Cuentas abiertas. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.",
         ),
       );
       expect(app.store.getState().orders.o.lines[0].quantity).toBe(2);
