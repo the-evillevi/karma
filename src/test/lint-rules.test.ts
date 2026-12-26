@@ -45,12 +45,20 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "const [open] = useState({ id: order.orderId, sale: order.sale });",
     'const [open] = useState<Order["sale"]>(null);',
     "const [open] = useState(null as Order | null);",
+    "const [open] = useState([] as Order[]);",
+    "const [open] = useState(first as Order);",
   ])(
     "[A] Una pantalla no guarda una copia de una cuenta: %s",
     async (statement) => {
-      expect(await inScreen(`function useIt() { ${statement} }`)).toEqual([
+      const staleCopy = [
         "This copy goes stale when another tab changes it. Keep its id or version and read the current one from the state.",
-      ]);
+      ];
+      expect(await inScreen(`function useIt() { ${statement} }`)).toEqual(
+        staleCopy,
+      );
+      expect(await inScreen(`const useIt = () => { ${statement} };`)).toEqual(
+        staleCopy,
+      );
     },
   );
 
