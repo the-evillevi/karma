@@ -5,6 +5,7 @@ import type { ClosedSale, Order } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import type { PaymentMethod } from "../../domain/payment.ts";
+import { Choice } from "../choice.tsx";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
 
@@ -69,19 +70,15 @@ export function VoidSaleDialog({
         </legend>
         <div className="grid grid-cols-3 gap-2">
           {METHODS.map((method) => (
-            <label
+            <Choice
               key={method}
-              className="flex min-h-11 cursor-pointer items-center justify-center rounded-[var(--radius-button)] border border-primary px-2 text-center text-sm font-medium has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2"
+              name="metodo-reembolso"
+              checked={refundMethod === method}
+              className="border-primary"
+              onSelect={() => setRefundMethod(method)}
             >
-              <input
-                type="radio"
-                name="metodo-reembolso"
-                className="sr-only"
-                checked={refundMethod === method}
-                onChange={() => setRefundMethod(method)}
-              />
               {PAYMENT_METHOD_LABELS[method]}
-            </label>
+            </Choice>
           ))}
         </div>
       </fieldset>

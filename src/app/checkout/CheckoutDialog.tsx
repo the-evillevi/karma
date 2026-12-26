@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,14 +10,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
 import type { CloseSaleInput } from "../../domain/checkout.ts";
 import type { Order } from "../../domain/journal.ts";
 import { formatMXN, parsePesos } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { orderTotals } from "../../domain/order.ts";
-import { PaymentRejectedError, settle } from "../../domain/payment.ts";
+import {
+  PaymentRejectedError,
+  quickCashCents,
+  settle,
+} from "../../domain/payment.ts";
 import type { PaymentMethod, Settlement } from "../../domain/payment.ts";
 import {
   amountDue,
@@ -25,6 +28,7 @@ import {
   tipOptions,
   tipPercentLabel,
 } from "../../domain/tip.ts";
+import { Choice } from "../choice.tsx";
 
 type CheckoutDialogProps = {
   order: Order;
@@ -37,11 +41,6 @@ type CheckoutDialogProps = {
 type TipChoice = "none" | "custom" | number;
 
 const METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
-
-const chipClass =
-  "inline-flex min-h-11 flex-col items-center justify-center rounded-[var(--radius-button)] border border-border bg-card px-2 text-sm leading-tight outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring";
-const activeChip =
-  "border-primary bg-primary font-medium text-primary-foreground";
 
 function closedElsewhere(order: Order): string {
   return order.sale
@@ -57,6 +56,7 @@ export function CheckoutDialog({
   errorText,
 }: CheckoutDialogProps) {
   const totals = orderTotals(order.lines, taxRateBps);
+  const groupId = useId();
   const [tipChoice, setTipChoice] = useState<TipChoice>("none");
   const [customTip, setCustomTip] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("cash");
@@ -80,15 +80,15 @@ export function CheckoutDialog({
       : tipChoice === "custom"
         ? customTipCents
         : suggestedTipCents(totals.totalCents, tipChoice);
-  const due =
+  const dueCents =
     tipCents === null
       ? null
       : amountDue(totals.totalCents, tipCents).totalDueCents;
 
-  const receivedCents = method === "cash" ? parsePesos(received) : due;
+  const receivedCents = method === "cash" ? parsePesos(received) : dueCents;
   let settlement: Settlement | null = null;
   let problem = "";
-  if (due === null) {
+  if (dueCents === null) {
     problem = "Captura la propina en pesos, por ejemplo 37 o 37.50.";
   } else if (receivedCents === null) {
     problem =
@@ -97,7 +97,7 @@ export function CheckoutDialog({
         : "Captura el efectivo en pesos, por ejemplo 200 o 200.50.";
   } else {
     try {
-      settlement = settle(due, { method, receivedCents });
+      settlement = settle(dueCents, { method, receivedCents });
       if (!settlement.canConfirm) {
         problem = `Faltan ${formatMXN(settlement.pendingCents)} para cubrir el total.`;
       }
@@ -127,17 +127,7 @@ export function CheckoutDialog({
     }
   }
 
-  const quickCash =
-    due === null
-      ? []
-      : [
-          ...new Set([
-            due,
-            ...[5000, 10000, 20000, 50000].map(
-              (bill) => Math.ceil(due / bill) * bill,
-            ),
-          ]),
-        ].slice(0, 4);
+  const quickCash = dueCents === null ? [] : quickCashCents(dueCents);
 
   if (order.status !== "open" && !busy) {
     return (
@@ -177,48 +167,36 @@ export function CheckoutDialog({
           >
             <legend className="pb-2 text-sm font-medium">Propina</legend>
             <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={tipChoice === "none"}
-                onClick={() => setTipChoice("none")}
-                className={cn(chipClass, tipChoice === "none" && activeChip)}
+              <Choice
+                name={`${groupId}-tip`}
+                checked={tipChoice === "none"}
+                onSelect={() => setTipChoice("none")}
               >
                 Sin propina
-              </button>
+              </Choice>
               {options.map((option) =>
                 option.kind === "percent" ? (
-                  <button
+                  <Choice
                     key={option.percent}
-                    type="button"
-                    role="radio"
-                    aria-checked={tipChoice === option.percent}
-                    aria-label={`${option.percent} % ${formatMXN(option.tipCents)}`}
-                    onClick={() => setTipChoice(option.percent)}
-                    className={cn(
-                      chipClass,
-                      tipChoice === option.percent && activeChip,
-                    )}
+                    name={`${groupId}-tip`}
+                    checked={tipChoice === option.percent}
+                    label={`${option.percent} % ${formatMXN(option.tipCents)}`}
+                    onSelect={() => setTipChoice(option.percent)}
                   >
                     <span>{option.percent} %</span>
                     <span className="text-xs tabular-nums">
                       {formatMXN(option.tipCents)}
                     </span>
-                  </button>
+                  </Choice>
                 ) : (
-                  <button
+                  <Choice
                     key="custom"
-                    type="button"
-                    role="radio"
-                    aria-checked={tipChoice === "custom"}
-                    onClick={() => setTipChoice("custom")}
-                    className={cn(
-                      chipClass,
-                      tipChoice === "custom" && activeChip,
-                    )}
+                    name={`${groupId}-tip`}
+                    checked={tipChoice === "custom"}
+                    onSelect={() => setTipChoice("custom")}
                   >
                     Otro
-                  </button>
+                  </Choice>
                 ),
               )}
             </div>
@@ -265,7 +243,7 @@ export function CheckoutDialog({
                 data-testid="checkout-due"
                 className="font-display text-3xl leading-none tabular-nums"
               >
-                {due === null ? "—" : formatMXN(due)}
+                {dueCents === null ? "—" : formatMXN(dueCents)}
               </dd>
             </div>
           </dl>
@@ -278,29 +256,28 @@ export function CheckoutDialog({
             <legend className="pb-2 text-sm font-medium">Método de pago</legend>
             <div className="grid grid-cols-3 gap-2">
               {METHODS.map((candidate) => (
-                <button
+                <Choice
                   key={candidate}
-                  type="button"
-                  role="radio"
-                  aria-checked={method === candidate}
-                  onClick={() => setMethod(candidate)}
-                  className={cn(chipClass, method === candidate && activeChip)}
+                  name={`${groupId}-method`}
+                  checked={method === candidate}
+                  onSelect={() => setMethod(candidate)}
                 >
                   {PAYMENT_METHOD_LABELS[candidate]}
-                </button>
+                </Choice>
               ))}
             </div>
             {method === "card" && (
               <p className="text-sm text-muted-foreground">
-                Cobra {due === null ? "el total" : formatMXN(due)} en la
-                terminal y registra aquí el pago. Karma no se conecta a la
+                Cobra {dueCents === null ? "el total" : formatMXN(dueCents)} en
+                la terminal y registra aquí el pago. Karma no se conecta a la
                 terminal.
               </p>
             )}
             {method === "transfer" && (
               <p className="text-sm text-muted-foreground">
                 Confirma que recibiste la transferencia por{" "}
-                {due === null ? "el total" : formatMXN(due)} antes de registrar.
+                {dueCents === null ? "el total" : formatMXN(dueCents)} antes de
+                registrar.
               </p>
             )}
           </fieldset>

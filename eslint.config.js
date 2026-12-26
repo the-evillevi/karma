@@ -42,6 +42,133 @@ const noComments = {
   },
 };
 
+const noEffects = {
+  selector:
+    "MemberExpression[object.name='React'][property.name=/^use(Layout)?Effect$/]",
+  message:
+    "No effects in app code. Derive during render, handle it in the event, or subscribe with useSyncExternalStore.",
+};
+
+function possibleValues(node) {
+  switch (node.type) {
+    case "ChainExpression":
+    case "TSAsExpression":
+    case "TSNonNullExpression":
+      return possibleValues(node.expression);
+    case "ConditionalExpression":
+      return [node.consequent, node.alternate].flatMap(possibleValues);
+    case "LogicalExpression":
+      return node.operator === "&&"
+        ? possibleValues(node.right)
+        : [node.left, node.right].flatMap(possibleValues);
+    default:
+      return [node];
+  }
+}
+
+function nameOf(node) {
+  if (node.type === "Identifier") return node.name;
+  if (node.type === "CallExpression") return nameOf(node.callee);
+  if (node.type === "MemberExpression" && !node.computed) {
+    return node.property.name;
+  }
+  return "";
+}
+
+const noMoneyMath = {
+  meta: {
+    type: "problem",
+    messages: {
+      moneyMath:
+        "Money is calculated in src/domain. Move this calculation there and call it.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const isMoney = (node) => /(^c|C)ents$/.test(nameOf(node));
+    function check(node) {
+      if (!/^[-+*/]=?$/.test(node.operator)) return;
+      if ([node.left, node.right].flatMap(possibleValues).some(isMoney)) {
+        context.report({ node, messageId: "moneyMath" });
+      }
+    }
+    return { BinaryExpression: check, AssignmentExpression: check };
+  },
+};
+
+const accountType =
+  "TSTypeReference[typeName.name=/^(Order|ClosedSale|Comanda)$/]";
+const declaredAccountTypes = [
+  `> TSTypeParameterInstantiation ${accountType}`,
+  `> TSAsExpression > ${accountType}`,
+  `> TSAsExpression > .typeAnnotation ${accountType}`,
+]
+  .map((path) => `CallExpression[callee.name='useState'] ${path}`)
+  .join(", ");
+
+const noStaleCopies = {
+  meta: {
+    type: "problem",
+    messages: {
+      staleCopy:
+        "This copy goes stale when another tab changes it. Keep its id or version and read the current one from the state.",
+    },
+    schema: [],
+  },
+  create(context) {
+    function storedValues(node) {
+      return possibleValues(node).flatMap((value) => {
+        if (value.type === "ArrowFunctionExpression") {
+          return storedValues(value.body);
+        }
+        if (value.type === "ObjectExpression") {
+          return value.properties.flatMap((property) =>
+            storedValues(property.value ?? property.argument),
+          );
+        }
+        return [value];
+      });
+    }
+    function isAccount(node) {
+      if (node.type === "CallExpression") return false;
+      if (node.type === "MemberExpression" && node.computed) {
+        return /^(orders|comandas)$/.test(nameOf(node.object));
+      }
+      return /^(order|account|sale|comanda)$/.test(nameOf(node));
+    }
+    return {
+      "CallExpression[callee.name='useState']"(node) {
+        if (node.arguments.flatMap(storedValues).some(isAccount)) {
+          context.report({ node, messageId: "staleCopy" });
+        }
+      },
+      [declaredAccountTypes](node) {
+        const { parent } = node;
+        const field =
+          parent.type === "TSIndexedAccessType" &&
+          parent.indexType.literal?.value;
+        if (!field || field === "sale") {
+          context.report({ node, messageId: "staleCopy" });
+        }
+      },
+    };
+  },
+};
+
+const nativeRadios = {
+  selector: "JSXAttribute[name.name='role'] Literal[value='radio']",
+  message:
+    'Use <Choice> or <input type="radio">, which already answers to the arrow keys.',
+};
+
+const karma = {
+  rules: {
+    "no-comments": noComments,
+    "no-money-math": noMoneyMath,
+    "no-stale-copies": noStaleCopies,
+  },
+};
+
 const ownCode = ["**/*.{ts,tsx}"];
 const vendoredUi = ["src/components/ui/**"];
 
@@ -66,6 +193,7 @@ export default tseslint.config(
   },
   {
     files: ["src/app/**/*.{ts,tsx}"],
+    plugins: { karma },
     rules: {
       "no-restricted-imports": [
         "error",
@@ -80,26 +208,20 @@ export default tseslint.config(
           ],
         },
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "MemberExpression[object.name='React'][property.name=/^use(Layout)?Effect$/]",
-          message:
-            "No effects in app code. Derive during render, handle it in the event, or subscribe with useSyncExternalStore.",
-        },
-      ],
+      "no-restricted-syntax": ["error", noEffects, nativeRadios],
+      "karma/no-money-math": "error",
+      "karma/no-stale-copies": "error",
     },
   },
   {
     files: ownCode,
     ignores: vendoredUi,
-    plugins: { karma: { rules: { "no-comments": noComments } } },
+    plugins: { karma },
     rules: { "karma/no-comments": "error" },
   },
   {
     files: ["src/components/ui/**/*.test.tsx"],
-    plugins: { karma: { rules: { "no-comments": noComments } } },
+    plugins: { karma },
     rules: { "karma/no-comments": "error" },
   },
   {

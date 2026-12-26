@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parsePesos } from "./money.ts";
+import { parsePesos, pesosText } from "./money.ts";
 
 describe("parsePesos", () => {
   it("reads what a cashier types into integer centavos", () => {
@@ -27,5 +27,13 @@ describe("parsePesos", () => {
     ]) {
       expect(parsePesos(text)).toBeNull();
     }
+  });
+});
+
+describe("pesosText", () => {
+  it("writes centavos as the peso amount a form field shows", () => {
+    expect(pesosText(1005)).toBe("10.05");
+    expect(pesosText(0)).toBe("0.00");
+    expect(parsePesos(pesosText(125000))).toBe(125000);
   });
 });

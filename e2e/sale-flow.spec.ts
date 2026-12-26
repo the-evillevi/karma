@@ -72,7 +72,11 @@ test("[B] Cuenta de mesa guardada, enviada a cocina y cobrada", async ({
   await order(page).getByRole("button", { name: "Cobrar · $75.00" }).click();
 
   const checkout = page.getByRole("dialog", { name: "Cobrar A-0001" });
-  await checkout.getByRole("radio", { name: "Tarjeta manual" }).click();
+  await checkout.getByRole("radio", { name: "Efectivo" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(
+    checkout.getByRole("radio", { name: "Tarjeta manual" }),
+  ).toBeChecked();
   await checkout.getByRole("button", { name: "Registrar pago" }).click();
   await expect(
     page.getByRole("article", { name: "Ticket A-0001" }),

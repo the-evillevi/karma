@@ -25,7 +25,7 @@ import {
   saveProductEdit,
 } from "../../domain/menu.ts";
 import type { MoveDirection } from "../../domain/menu.ts";
-import { parsePesos } from "../../domain/money.ts";
+import { parsePesos, pesosText } from "../../domain/money.ts";
 import { catalog } from "../catalog.ts";
 import { useCommand, useMenu } from "../context.tsx";
 import { errorMessage } from "../errors.ts";
@@ -34,10 +34,6 @@ import { useToast } from "../toast.tsx";
 import { MoveButtons, refocusMove } from "./MoveButtons.tsx";
 
 type Command = (state: PosState, meta: CommandMeta) => CommandBatch;
-
-export function pesosText(cents: number): string {
-  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
-}
 
 export function editButtonId(productId: string): string {
   return `editar-${productId}`;

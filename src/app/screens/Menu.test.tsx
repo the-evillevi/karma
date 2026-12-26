@@ -1094,8 +1094,8 @@ describe("EVL-119 [D] Opciones de un grupo", () => {
     expect(sale.queryByRole("radio", { name: /^Coco/ })).toBeNull();
     expect(
       sale
-        .getAllByRole("radio")
-        .filter((radio) => radio.getAttribute("aria-checked") === "true"),
+        .getAllByRole<HTMLInputElement>("radio")
+        .filter((radio) => radio.checked),
     ).toHaveLength(0);
     app.store.close();
   });
@@ -1150,8 +1150,8 @@ describe("EVL-119 [D] Review regressions", () => {
     });
     expect(
       sale
-        .getAllByRole("radio")
-        .filter((radio) => radio.getAttribute("aria-checked") === "true"),
+        .getAllByRole<HTMLInputElement>("radio")
+        .filter((radio) => radio.checked),
     ).toHaveLength(0);
     app.store.close();
   });

@@ -64,3 +64,12 @@ export function settle(
     canConfirm: pendingCents === 0,
   };
 }
+
+const BILLS_CENTS = [5000, 10000, 20000, 50000];
+
+export function quickCashCents(amountDueCents: number): number[] {
+  const roundedUp = BILLS_CENTS.map(
+    (bill) => Math.ceil(amountDueCents / bill) * bill,
+  );
+  return [...new Set([amountDueCents, ...roundedUp])].slice(0, 4);
+}

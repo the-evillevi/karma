@@ -259,11 +259,10 @@ describe("EVL-122 Cuentas abiertas en pantalla", () => {
     expect(panel().getByLabelText("Cantidad de Coca Cola").textContent).toBe(
       "1",
     );
-    expect(
-      panel()
-        .getByRole("radio", { name: "Mesa 3" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(panel().getByRole("radio", { name: "Mesa 3" })).toHaveProperty(
+      "checked",
+      true,
+    );
     expect(total()).toBe("$25.00");
   });
 

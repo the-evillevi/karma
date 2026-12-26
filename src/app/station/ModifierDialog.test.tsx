@@ -72,3 +72,43 @@ describe("EVL-119 [D] Captured modifiers that the menu no longer offers", () => 
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("EVL-204 [A] Opciones únicas con el control nativo", () => {
+  function openWithShotLimit(
+    limit: Partial<Catalog["modifierGroups"][number]>,
+  ) {
+    render(
+      <ModifierDialog
+        catalog={{
+          ...catalog,
+          modifierGroups: catalog.modifierGroups.map((group) =>
+            group.id === "shot" ? { ...group, ...limit } : group,
+          ),
+        }}
+        product={latte}
+        line={captured}
+        onCancel={() => {}}
+        onConfirm={() => {}}
+      />,
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    return (name: string) =>
+      dialog.getByRole<HTMLInputElement>("radio", { name });
+  }
+
+  it("keeps a required option chosen when it is tapped again", async () => {
+    const option = openWithShotLimit({ min: 1, max: 1 });
+    await userEvent.click(option("Amareto +$10.00"));
+    expect(option("Amareto +$10.00").checked).toBe(true);
+    expect(option("Amareto +$10.00").type).toBe("radio");
+  });
+
+  it("clears an optional choice when it is tapped again", async () => {
+    const option = openWithShotLimit({ min: 0, max: 1 });
+    await userEvent.click(option("Avellana +$10.00"));
+    expect(option("Avellana +$10.00").checked).toBe(true);
+    expect(option("Amareto +$10.00").checked).toBe(false);
+    await userEvent.click(option("Avellana +$10.00"));
+    expect(option("Avellana +$10.00").checked).toBe(false);
+  });
+});

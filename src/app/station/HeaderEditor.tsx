@@ -1,12 +1,12 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
 import type { OrderHeader, OrderType } from "../../domain/journal.ts";
 import {
   ORDER_TYPE_LABELS,
   requiredCustomerFields,
 } from "../../domain/order-header.ts";
+import { Choice } from "../choice.tsx";
 
 type HeaderEditorProps = {
   header: OrderHeader;
@@ -21,11 +21,6 @@ const FIELD_LABELS = {
   phone: "Teléfono",
   address: "Dirección de entrega",
 } as const;
-
-const chipClass =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--radius-button)] border border-border bg-background px-3 text-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring";
-const activeChip =
-  "border-primary bg-primary font-medium text-primary-foreground";
 
 export function HeaderEditor({ header, tables, onChange }: HeaderEditorProps) {
   const fields = requiredCustomerFields(header.type);
@@ -43,26 +38,21 @@ export function HeaderEditor({ header, tables, onChange }: HeaderEditorProps) {
         className="grid grid-cols-4 gap-1"
       >
         {TYPES.map((type) => (
-          <button
+          <Choice
             key={type}
-            type="button"
-            role="radio"
-            aria-checked={header.type === type}
-            onClick={() =>
+            name={`${idPrefix}-type`}
+            checked={header.type === type}
+            className="bg-background px-1"
+            onSelect={() =>
               onChange({
                 ...header,
                 type,
                 table: type === "mesa" ? header.table : null,
               })
             }
-            className={cn(
-              chipClass,
-              "px-1",
-              header.type === type && activeChip,
-            )}
           >
             {ORDER_TYPE_LABELS[type]}
-          </button>
+          </Choice>
         ))}
       </div>
 
@@ -78,21 +68,16 @@ export function HeaderEditor({ header, tables, onChange }: HeaderEditorProps) {
             </p>
           )}
           {tableChoices.map((table) => (
-            <button
+            <Choice
               key={table}
-              type="button"
-              role="radio"
-              aria-checked={header.table === table}
-              aria-label={`Mesa ${table}`}
-              onClick={() => onChange({ ...header, table })}
-              className={cn(
-                chipClass,
-                "min-w-11 tabular-nums",
-                header.table === table && activeChip,
-              )}
+              name={`${idPrefix}-table`}
+              checked={header.table === table}
+              label={`Mesa ${table}`}
+              className="min-w-11 bg-background px-3 tabular-nums"
+              onSelect={() => onChange({ ...header, table })}
             >
               {table}
-            </button>
+            </Choice>
           ))}
         </div>
       )}

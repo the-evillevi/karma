@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { can } from "../../domain/access.ts";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
-import type { ClosedSale } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import type { PaymentMethod } from "../../domain/payment.ts";
@@ -37,9 +36,9 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<{
     orderId: string;
-    sale: ClosedSale;
     returnFocus: HTMLElement;
   } | null>(null);
+  const voidingOrder = voiding ? state.orders[voiding.orderId] : undefined;
   const { user } = useSession();
   const mayVoid = user ? can(user.role, "cancel") : false;
   const summary = daySummary(state, today);
@@ -127,7 +126,6 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                       onClick={(event) =>
                         setVoiding({
                           orderId: order.orderId,
-                          sale,
                           returnFocus: event.currentTarget,
                         })
                       }
@@ -180,10 +178,10 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
         </div>
       )}
 
-      {voiding && (
+      {voiding && voidingOrder?.sale && (
         <VoidSaleDialog
-          order={state.orders[voiding.orderId]}
-          sale={voiding.sale}
+          order={voidingOrder}
+          sale={voidingOrder.sale}
           returnFocus={voiding.returnFocus}
           onClose={() => setVoiding(null)}
         />
