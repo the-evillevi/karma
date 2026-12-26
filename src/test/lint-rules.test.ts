@@ -72,7 +72,7 @@ describe("EVL-204 [A] Reglas de lint", () => {
     ).toEqual([]);
     expect(
       await inScreen(
-        'function useIt() { const [open] = useState<Order["orderId"] | null>(null); const [version] = useState(order.version); const [at] = useState(state.orders[id].version); const [tab] = useState(order ? "cuenta" : "nueva"); const [ids] = useState({ order: order.orderId }); const [all] = useState(() => orders.map((one: Order) => one.orderId)); }',
+        'function useIt() { const [open] = useState<Order["orderId"] | null>(null); const [version] = useState(order.version); const [at] = useState(state.orders[id].version); const [tab] = useState(order ? "cuenta" : "nueva"); const [ids] = useState({ order: order.orderId }); const [all] = useState(() => orders.map((one: Order) => one.orderId)); const [cast] = useState(orders.map((one: Order) => one.orderId) as string[]); }',
       ),
     ).toEqual([]);
   });
