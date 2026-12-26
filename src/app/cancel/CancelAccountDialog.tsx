@@ -5,7 +5,7 @@ import { formatMXN } from "../../domain/money.ts";
 import { headerLabel } from "../../domain/order-header.ts";
 import { orderTotals } from "../../domain/order.ts";
 import { catalog } from "../catalog.ts";
-import { discardDraftOf } from "../draft.ts";
+import { discardDraftOf, useDraft } from "../draft.ts";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 import { ReasonDialog } from "./ReasonDialog.tsx";
 import { changedInAnotherTab } from "./changed.ts";
@@ -25,8 +25,9 @@ export function CancelAccountDialog({
 }: CancelAccountDialogProps) {
   const [openedVersion] = useState(order.version);
   const [reason, setReason] = useState("");
+  const [draft] = useDraft();
   const { failure, busy, save, clearFailure } = useGuardedSave(() => {
-    discardDraftOf(order.orderId);
+    discardDraftOf(order.orderId, draft);
     onClose();
     onCancelled?.();
   });

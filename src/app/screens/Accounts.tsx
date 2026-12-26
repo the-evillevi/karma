@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { can } from "../../domain/access.ts";
 import { accountSummary, openOrders } from "../../domain/accounts.ts";
 import { hasUnsentLines } from "../../domain/comanda.ts";
+import type { PosState } from "../../domain/journal.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { configureTables } from "../../domain/tables.ts";
 import { CancelAccountDialog } from "../cancel/CancelAccountDialog.tsx";
@@ -12,10 +13,22 @@ import { catalog } from "../catalog.ts";
 import { timeOfDay } from "../clock.ts";
 import { useCommand, usePosState, useSession } from "../context.tsx";
 import { accountConflict, useDraft } from "../draft.ts";
+import type { Draft } from "../draft.ts";
 import { draftConflictMessage, errorMessage } from "../errors.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { itemCountLabel } from "../station/OrderPanel.tsx";
+
+function capturingMessage(draft: Draft, state: PosState): string {
+  const account = draft.orderId ? state.orders[draft.orderId] : undefined;
+  if (account && account.status !== "open") {
+    return "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al empezarla.";
+  }
+  if (account && account.version !== draft.baseVersion) {
+    return "La cuenta que tenías en Venta cambió en otra pantalla. Ábrela de nuevo antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al abrirla.";
+  }
+  return "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.";
+}
 
 export function Accounts() {
   const state = usePosState();
@@ -34,12 +47,7 @@ export function Accounts() {
   function open(orderId: string) {
     const order = state.orders[orderId];
     if (draft.lines.length > 0 && draft.orderId !== orderId) {
-      const captured = draft.orderId ? state.orders[draft.orderId] : undefined;
-      toast.error(
-        captured && captured.status !== "open"
-          ? "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al empezarla."
-          : "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.",
-      );
+      toast.error(capturingMessage(draft, state));
       return;
     }
     const beingEdited = draft.orderId === orderId;

@@ -126,8 +126,10 @@ export function lineConflict(
   return emptiesDraft ? "unsaved-removals" : "unsaved-additions";
 }
 
-export function discardDraftOf(orderId: string): void {
-  if (loadDraft().orderId === orderId) storeDraft(EMPTY_DRAFT);
+export function discardDraftOf(orderId: string, finished: Draft): void {
+  if (finished.orderId === orderId && loadDraft() === finished) {
+    storeDraft(EMPTY_DRAFT);
+  }
 }
 
 export function removeCancelledLine(

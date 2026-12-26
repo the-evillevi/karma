@@ -110,13 +110,15 @@ export function Station() {
   const totals = orderTotals(lines, menu.taxRateBps);
   const account = draft.orderId ? state.orders[draft.orderId] : undefined;
   const sentQuantities = account?.sentQuantities ?? {};
+  const operating =
+    busy || charging !== null || cancelling !== null || cancellingLine !== null;
   const closedElsewhere =
-    account !== undefined &&
-    account.status !== "open" &&
-    account.orderId !== charging;
+    !operating && account !== undefined && account.status !== "open";
   const changedElsewhere =
     closedElsewhere ||
-    (account !== undefined && account.version !== draft.baseVersion);
+    (!operating &&
+      account !== undefined &&
+      account.version !== draft.baseVersion);
   const mayCharge = user ? can(user.role, "charge") : false;
   const mayCancel = user ? can(user.role, "cancel") : false;
 
@@ -222,7 +224,7 @@ export function Station() {
 
   function leaveCheckout(order: Order) {
     setCharging(null);
-    if (order.status !== "open") discardDraftOf(order.orderId);
+    if (order.status !== "open") discardDraftOf(order.orderId, draft);
   }
 
   async function confirmCharge(input: CloseSaleInput) {
@@ -230,7 +232,7 @@ export function Station() {
       closeSale(current, meta, input, menu.taxRateBps),
     );
     setCharging(null);
-    discardDraftOf(input.orderId);
+    discardDraftOf(input.orderId, draft);
     setTicketId(input.orderId);
   }
 
