@@ -172,6 +172,7 @@ describe("EVL-204 [B] Un diálogo abierto respeta lo que hizo otra pestaña", ()
           ),
         );
         expect(open.textContent).toContain("Cobra $65.00 en la terminal");
+        expect(open.textContent).not.toContain("Cobra $130.00");
       } else {
         expect(document.body.textContent).not.toMatch(/(Cobra|Devuelve) \$/);
       }

@@ -21,9 +21,9 @@ export function Choice({
   children,
 }: ChoiceProps) {
   function clearWithSpace(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== " " || !checked || !onClear) return;
-    event.preventDefault();
-    onClear();
+    if (event.key !== " " || !onClear) return;
+    if (checked || event.repeat) event.preventDefault();
+    if (checked && !event.repeat) onClear();
   }
 
   return (

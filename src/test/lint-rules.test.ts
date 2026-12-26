@@ -44,6 +44,7 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "const [open] = useState(id ? state.orders[id] : null);",
     "const [open] = useState({ id: order.orderId, sale: order.sale });",
     'const [open] = useState<Order["sale"]>(null);',
+    "const [open] = useState(null as Order | null);",
   ])(
     "[A] Una pantalla no guarda una copia de una cuenta: %s",
     async (statement) => {

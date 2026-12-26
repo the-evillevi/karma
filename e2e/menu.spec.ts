@@ -128,4 +128,9 @@ test("EVL-204 [A] Una opción única opcional se elige y se quita con el teclado
   await expect(little).not.toBeChecked();
   await page.keyboard.press("Space");
   await expect(plenty).toBeChecked();
+
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(plenty).not.toBeChecked();
 });
