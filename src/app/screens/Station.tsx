@@ -110,7 +110,10 @@ export function Station() {
   const totals = orderTotals(lines, menu.taxRateBps);
   const account = draft.orderId ? state.orders[draft.orderId] : undefined;
   const sentQuantities = account?.sentQuantities ?? {};
-  const closedElsewhere = account !== undefined && account.status !== "open";
+  const closedElsewhere =
+    account !== undefined &&
+    account.status !== "open" &&
+    account.orderId !== charging;
   const changedElsewhere =
     closedElsewhere ||
     (account !== undefined && account.version !== draft.baseVersion);

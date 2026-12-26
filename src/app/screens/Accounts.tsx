@@ -37,12 +37,12 @@ export function Accounts() {
       const captured = draft.orderId ? state.orders[draft.orderId] : undefined;
       toast.error(
         captured && captured.status !== "open"
-          ? "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra."
+          ? "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra. Si tenías cambios sin guardar, anótalos: se pierden al empezarla."
           : "Hay una orden en captura. Guárdala o vacíala en Venta antes de abrir otra cuenta.",
       );
       return;
     }
-    const beingEdited = draft.lines.length > 0;
+    const beingEdited = draft.orderId === orderId;
     if (beingEdited && draft.baseVersion === order.version) {
       navigate("/");
       return;
