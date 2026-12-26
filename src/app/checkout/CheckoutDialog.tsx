@@ -80,15 +80,15 @@ export function CheckoutDialog({
       : tipChoice === "custom"
         ? customTipCents
         : suggestedTipCents(totals.totalCents, tipChoice);
-  const due =
+  const dueCents =
     tipCents === null
       ? null
       : amountDue(totals.totalCents, tipCents).totalDueCents;
 
-  const receivedCents = method === "cash" ? parsePesos(received) : due;
+  const receivedCents = method === "cash" ? parsePesos(received) : dueCents;
   let settlement: Settlement | null = null;
   let problem = "";
-  if (due === null) {
+  if (dueCents === null) {
     problem = "Captura la propina en pesos, por ejemplo 37 o 37.50.";
   } else if (receivedCents === null) {
     problem =
@@ -97,7 +97,7 @@ export function CheckoutDialog({
         : "Captura el efectivo en pesos, por ejemplo 200 o 200.50.";
   } else {
     try {
-      settlement = settle(due, { method, receivedCents });
+      settlement = settle(dueCents, { method, receivedCents });
       if (!settlement.canConfirm) {
         problem = `Faltan ${formatMXN(settlement.pendingCents)} para cubrir el total.`;
       }
@@ -127,7 +127,7 @@ export function CheckoutDialog({
     }
   }
 
-  const quickCash = due === null ? [] : quickCashCents(due);
+  const quickCash = dueCents === null ? [] : quickCashCents(dueCents);
 
   if (order.status !== "open" && !busy) {
     return (
@@ -243,7 +243,7 @@ export function CheckoutDialog({
                 data-testid="checkout-due"
                 className="font-display text-3xl leading-none tabular-nums"
               >
-                {due === null ? "—" : formatMXN(due)}
+                {dueCents === null ? "—" : formatMXN(dueCents)}
               </dd>
             </div>
           </dl>
@@ -268,15 +268,16 @@ export function CheckoutDialog({
             </div>
             {method === "card" && (
               <p className="text-sm text-muted-foreground">
-                Cobra {due === null ? "el total" : formatMXN(due)} en la
-                terminal y registra aquí el pago. Karma no se conecta a la
+                Cobra {dueCents === null ? "el total" : formatMXN(dueCents)} en
+                la terminal y registra aquí el pago. Karma no se conecta a la
                 terminal.
               </p>
             )}
             {method === "transfer" && (
               <p className="text-sm text-muted-foreground">
                 Confirma que recibiste la transferencia por{" "}
-                {due === null ? "el total" : formatMXN(due)} antes de registrar.
+                {dueCents === null ? "el total" : formatMXN(dueCents)} antes de
+                registrar.
               </p>
             )}
           </fieldset>

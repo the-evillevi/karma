@@ -3,11 +3,16 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 const eslint = new ESLint();
+const ownRules = [
+  "no-restricted-syntax",
+  "karma/no-money-math",
+  "karma/no-stale-copies",
+];
 
 async function problemsIn(filePath: string, code: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath });
   return result.messages
-    .filter((message) => message.ruleId === "no-restricted-syntax")
+    .filter((message) => ownRules.includes(message.ruleId ?? ""))
     .map((message) => message.message);
 }
 
@@ -21,6 +26,7 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "export const add = (sum, tipCents) => { sum += tipCents; return sum; };",
     "export const pesos = (cents) => cents / 100;",
     "export const tip = (order) => (order.sale?.tipCents ?? 0) * 2;",
+    "export const tip = (sale) => (sale ? sale.tipCents : 0) + 5;",
   ])("[A] Una pantalla no calcula dinero: %s", async (code) => {
     expect(await inScreen(code)).toEqual([
       "Money is calculated in src/domain. Move this calculation there and call it.",
@@ -35,6 +41,9 @@ describe("EVL-204 [A] Reglas de lint", () => {
     "const [open] = useState(state.orders[id]);",
     "const [open] = useState(() => state.comandas[id] ?? null);",
     "const [open] = useState(order.sale);",
+    "const [open] = useState(id ? state.orders[id] : null);",
+    "const [open] = useState({ id: order.orderId, sale: order.sale });",
+    'const [open] = useState<Order["sale"]>(null);',
   ])(
     "[A] Una pantalla no guarda una copia de una cuenta: %s",
     async (statement) => {
@@ -62,7 +71,7 @@ describe("EVL-204 [A] Reglas de lint", () => {
     ).toEqual([]);
     expect(
       await inScreen(
-        'function useIt() { const [open] = useState<Order["orderId"] | null>(null); const [version] = useState(order.version); const [at] = useState(state.orders[id].version); }',
+        'function useIt() { const [open] = useState<Order["orderId"] | null>(null); const [version] = useState(order.version); const [at] = useState(state.orders[id].version); const [tab] = useState(order ? "cuenta" : "nueva"); const [ids] = useState({ order: order.orderId }); }',
       ),
     ).toEqual([]);
   });
