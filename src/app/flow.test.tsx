@@ -690,6 +690,113 @@ describe("EVL-203 [A] Una orden en captura por pestaña", () => {
   });
 });
 
+describe("EVL-205 [A] La orden sigue bloqueada mientras se guarda", () => {
+  async function leaveAndComeBackWhile(action: string | RegExp) {
+    const backing = createMemoryStorage();
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const gate = new Promise<void>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    let writes = 0;
+    const storage: JournalStorage = {
+      ...backing,
+      append: async (batch) => {
+        writes += 1;
+        if (writes === 1) await gate;
+        await backing.append(batch);
+      },
+    };
+    const { store } = await renderApp(<App />, { as: "barra", storage });
+    await addCokes(1);
+    await click(button(action));
+    await waitFor(() => expect(writes).toBe(1));
+    goTo("#/cuentas");
+    expect(screen.queryByRole("region", { name: "Menú" })).toBeNull();
+    goTo("#/");
+    return {
+      finish: () => act(async () => finish()),
+      fail: () => act(async () => fail(new Error("disk full"))),
+      accounts: () =>
+        Object.values(store.getState().orders).map(({ folio, lines }) => [
+          folio,
+          ...lines.map((line) => line.name),
+        ]),
+      comandas: () => Object.values(store.getState().comandas).length,
+    };
+  }
+
+  async function expectOrderLocked() {
+    const menu = screen.getByRole("region", { name: "Menú" });
+    expect(menu.getAttribute("aria-busy")).toBe("true");
+    expect(button("Guardar cuenta")).toHaveProperty("disabled", true);
+    await click(button(/^Brownie/));
+    expect(loadDraft().lines.map((line) => line.name)).toEqual(["Coca Cola"]);
+  }
+
+  const orderUnlocked = () =>
+    waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Menú" }).getAttribute("aria-busy"),
+      ).toBe("false"),
+    );
+
+  it("[A] Volver a Venta mientras se guarda no duplica los productos", async () => {
+    const { finish, accounts } = await leaveAndComeBackWhile("Guardar cuenta");
+    await expectOrderLocked();
+
+    await finish();
+    await screen.findByText("Cuenta guardada · Mostrador");
+    await orderUnlocked();
+    expect(accounts()).toEqual([["A-0001", "Coca Cola"]]);
+    expect(panel().getByText("Sin productos")).toBeDefined();
+    await click(button(/^Brownie/));
+    expect(panel().getByText("Brownie")).toBeDefined();
+  });
+
+  it("[A] Volver a Venta mientras se envía la comanda no duplica los productos", async () => {
+    const { finish, accounts, comandas } =
+      await leaveAndComeBackWhile("Enviar comanda");
+    await expectOrderLocked();
+
+    await finish();
+    await screen.findByText("Comanda de A-0001 enviada a cocina");
+    await orderUnlocked();
+    expect(accounts()).toEqual([["A-0001", "Coca Cola"]]);
+    expect(comandas()).toBe(1);
+    expect(panel().getByText("Sin productos")).toBeDefined();
+  });
+
+  it("[A] Volver a Venta mientras se prepara el cobro conserva la cuenta", async () => {
+    const { finish, accounts } = await leaveAndComeBackWhile(/^Cobrar/);
+    await expectOrderLocked();
+
+    await finish();
+    await screen.findByRole("heading", { name: "Cuenta A-0001" });
+    await orderUnlocked();
+    expect(screen.queryByTestId("account-changed")).toBeNull();
+    await click(button(/^Brownie/));
+    await click(button("Guardar cuenta"));
+    await screen.findByText("Cuenta guardada · Mostrador");
+    expect(accounts()).toEqual([["A-0001", "Coca Cola", "Brownie"]]);
+  });
+
+  it("[A] Si no se pudo guardar, la orden se desbloquea y conserva sus productos", async () => {
+    const { fail, accounts } = await leaveAndComeBackWhile("Guardar cuenta");
+    await expectOrderLocked();
+
+    await fail();
+    await waitFor(() => expect(avisos().getByRole("alert")).toBeDefined());
+    await orderUnlocked();
+    expect(accounts()).toEqual([]);
+    expect(panel().getByText("Coca Cola")).toBeDefined();
+    await click(button("Guardar cuenta"));
+    await screen.findByText("Cuenta guardada · Mostrador");
+    expect(accounts()).toEqual([["A-0001", "Coca Cola"]]);
+  });
+});
+
 describe("EVL-194 [B] La cuenta en edición siempre visible", () => {
   function accountBar() {
     return within(screen.getByRole("region", { name: "Cuenta en edición" }));
