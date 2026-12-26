@@ -664,6 +664,19 @@ describe("EVL-203 [A] Una orden en captura por pestaña", () => {
     expect(panel().queryByText("Brownie")).toBeNull();
   });
 
+  it("takes over the previous order even when the browser refuses to store it", async () => {
+    window.localStorage.setItem(DRAFT_KEY, orderWith([brownie]));
+    const refusal = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    await renderApp(<App />, { as: "barra" });
+    refusal.mockRestore();
+    expect(panel().getByText("Brownie")).toBeDefined();
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
   it("keeps the order on screen when the browser refuses to store it", async () => {
     await renderApp(<App />, { as: "barra" });
     const refusal = vi

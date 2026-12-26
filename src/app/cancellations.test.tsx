@@ -894,6 +894,34 @@ describe("Correcciones de la revisión de EVL-125", () => {
     );
   });
 
+  it("EVL-203 explains why another account can't be opened after one was charged in another tab", async () => {
+    const { storage } = await renderApp(<App />, {
+      as: "admin",
+      storage: await storageWith(saved, (state) =>
+        saveOrder(state, meta("save-2", sofi), {
+          orderId: "o-2",
+          header: mesa(4),
+          lines: linesOf([latte]),
+        }),
+      ),
+    });
+    goTo("#/cuentas");
+    await click(
+      within(screen.getByRole("listitem", { name: "Cuenta A-0001" })).getByRole(
+        "button",
+        { name: "Abrir" },
+      ),
+    );
+    await screen.findByRole("heading", { name: "Cuenta A-0001" });
+    await inAnotherTab(storage, chargeMesa3);
+    goTo("#/cuentas");
+    await click(button("Abrir"));
+    await screen.findByText(
+      "La cuenta que tenías en Venta se cerró en otra pantalla. Empieza una cuenta nueva en Venta antes de abrir otra.",
+    );
+    expect(loadDraft().orderId).toBe("o-1");
+  });
+
   it("EVL-203 starts a new account after a checkout that another tab closed", async () => {
     const { storage } = await renderApp(<App />, {
       as: "admin",

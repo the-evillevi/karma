@@ -40,9 +40,9 @@ test("[A] Lo que captura otra pestaña no toca la orden que estoy cobrando", asy
 
   await first.getByRole("radio", { name: "Tarjeta manual" }).click();
   await first.getByRole("button", { name: "Registrar pago" }).click();
-  await expect(
-    first.getByRole("article", { name: "Ticket A-0001" }),
-  ).toContainText("$65.00");
+  const ticket = first.getByRole("article", { name: "Ticket A-0001" });
+  await expect(ticket).toContainText("Total a liquidar$65.00");
+  await expect(ticket).not.toContainText("Americano");
   await first.getByRole("button", { name: "Listo" }).click();
   await expect(order(first).getByText("Sin productos")).toBeVisible();
   await expect(total(second)).toHaveText("$50.00");
