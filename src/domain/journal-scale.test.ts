@@ -343,4 +343,16 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
     expect(after.comandas["comanda-2"]).toBe(before.comandas["comanda-2"]);
     expect(Object.hasOwn(before.orders, "o-3")).toBe(false);
   });
+
+  it("refuses an operation on a comanda it does not know", () => {
+    const events: PosEvent[] = [
+      { type: "cancellation-acknowledged", comandaId: "otra" },
+      { type: "preparation-advanced", comandaId: "otra", status: "ready" },
+    ];
+    for (const event of events) {
+      const batch = { ...meta("op-1", sofi), events: [event] };
+      expect(() => applyBatch(emptyState(), batch)).toThrow();
+      expect(() => replay([batch])).toThrow();
+    }
+  });
 });

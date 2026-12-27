@@ -74,9 +74,7 @@ export async function createRxdbStorage(options: {
         .exec();
       return documents.map((document) => document.toMutableJSON().batch);
     },
-    count: async () => {
-      throw new Error("not implemented");
-    },
+    count: () => collection.count().exec(),
     append: async (batch) => {
       const snapshot = structuredClone(batch);
       if (await collection.findOne(snapshot.commandId).exec()) return;

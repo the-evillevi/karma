@@ -255,25 +255,65 @@ export function remainingQuantity(comanda: Comanda, lineId: string): number {
   return captured - quantityOf(comanda.cancelledQuantities, lineId);
 }
 
-function recordStatus(
+function comandaIn(state: PosState, comandaId: string): Comanda {
+  if (!Object.hasOwn(state.comandas, comandaId)) {
+    throw new Error(`Unknown comanda ${comandaId}`);
+  }
+  return state.comandas[comandaId];
+}
+
+function withStatus(
   comanda: Comanda,
   status: PreparationStatus,
   at: string,
-): void {
-  comanda.status = status;
-  comanda.updatedAt = at;
-  comanda.statusHistory = [...comanda.statusHistory, { status, at }];
+): Comanda {
+  return {
+    ...comanda,
+    status,
+    updatedAt: at,
+    statusHistory: [...comanda.statusHistory, { status, at }],
+  };
+}
+
+function isApplied(
+  state: PosState,
+  batch: CommandBatch,
+  identity: string,
+): boolean {
+  if (!Object.hasOwn(state.applied, batch.commandId)) return false;
+  if (state.applied[batch.commandId] !== identity) {
+    throw new JournalConflictError(batch.commandId);
+  }
+  return true;
 }
 
 export function applyBatch(state: PosState, batch: CommandBatch): PosState {
   const identity = batchFingerprint(batch);
-  if (Object.hasOwn(state.applied, batch.commandId)) {
-    if (state.applied[batch.commandId] !== identity) {
-      throw new JournalConflictError(batch.commandId);
-    }
-    return state;
+  if (isApplied(state, batch, identity)) return state;
+  const next: PosState = {
+    ...state,
+    orders: { ...state.orders },
+    comandas: { ...state.comandas },
+    applied: { ...state.applied },
+  };
+  applyEvents(next, batch, identity);
+  return next;
+}
+
+export function replay(batches: readonly CommandBatch[]): PosState {
+  const state = emptyState();
+  for (const batch of batches) {
+    const identity = batchFingerprint(batch);
+    if (!isApplied(state, batch, identity)) applyEvents(state, batch, identity);
   }
-  const next = structuredClone(state);
+  return state;
+}
+
+function applyEvents(
+  next: PosState,
+  batch: CommandBatch,
+  identity: string,
+): void {
   const snapshot = structuredClone(batch);
   for (const event of snapshot.events) {
     switch (event.type) {
@@ -307,7 +347,7 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
               cancelledLines: [],
               saleVoid: null,
             };
-        next.orders = { ...next.orders, [event.orderId]: order };
+        next.orders[event.orderId] = order;
         if (!existing) {
           next.lastFolioNumber = Math.max(
             next.lastFolioNumber,
@@ -321,69 +361,68 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         break;
       case "comanda-sent": {
         const order = next.orders[event.orderId];
-        next.comandas = {
-          ...next.comandas,
-          [event.comandaId]: {
-            comandaId: event.comandaId,
-            orderId: event.orderId,
-            folio: order.folio,
-            header: structuredClone(order.header),
-            lines: event.lines,
-            cancelledQuantities: {},
-            acknowledged: null,
-            status: "queued",
-            statusHistory: [{ status: "queued", at: snapshot.at }],
-            sentAt: snapshot.at,
-            sentBy: snapshot.actor,
-            updatedAt: snapshot.at,
-          },
+        next.comandas[event.comandaId] = {
+          comandaId: event.comandaId,
+          orderId: event.orderId,
+          folio: order.folio,
+          header: structuredClone(order.header),
+          lines: event.lines,
+          cancelledQuantities: {},
+          acknowledged: null,
+          status: "queued",
+          statusHistory: [{ status: "queued", at: snapshot.at }],
+          sentAt: snapshot.at,
+          sentBy: snapshot.actor,
+          updatedAt: snapshot.at,
         };
-        for (const line of event.lines) {
-          order.sentQuantities = addQuantity(
+        next.orders[event.orderId] = {
+          ...order,
+          sentQuantities: event.lines.reduce(
+            (sent, line) => addQuantity(sent, line.lineId, line.quantity),
             order.sentQuantities,
-            line.lineId,
-            line.quantity,
-          );
-        }
+          ),
+        };
         break;
       }
       case "preparation-advanced":
-        recordStatus(next.comandas[event.comandaId], event.status, snapshot.at);
+        next.comandas[event.comandaId] = withStatus(
+          comandaIn(next, event.comandaId),
+          event.status,
+          snapshot.at,
+        );
         break;
       case "sale-closed":
-        next.orders = {
-          ...next.orders,
-          [event.orderId]: {
-            ...next.orders[event.orderId],
-            status: "paid",
-            sale: {
-              paymentId: snapshot.commandId,
-              closedAt: snapshot.at,
-              closedBy: snapshot.actor,
-              tipCents: event.tipCents,
-              settlement: event.settlement,
-              totals: event.totals,
-            },
+        next.orders[event.orderId] = {
+          ...next.orders[event.orderId],
+          status: "paid",
+          sale: {
+            paymentId: snapshot.commandId,
+            closedAt: snapshot.at,
+            closedBy: snapshot.actor,
+            tipCents: event.tipCents,
+            settlement: event.settlement,
+            totals: event.totals,
           },
         };
         break;
       case "order-cancelled": {
         const order = next.orders[event.orderId];
-        next.orders = {
-          ...next.orders,
-          [event.orderId]: {
-            ...order,
-            status: "void",
-            version: order.version + 1,
-            cancellation: {
-              at: snapshot.at,
-              by: snapshot.actor,
-              reason: event.reason,
-            },
+        next.orders[event.orderId] = {
+          ...order,
+          status: "void",
+          version: order.version + 1,
+          cancellation: {
+            at: snapshot.at,
+            by: snapshot.actor,
+            reason: event.reason,
           },
         };
         for (const comandaId of event.comandaIds) {
-          recordStatus(next.comandas[comandaId], "cancelled", snapshot.at);
+          next.comandas[comandaId] = withStatus(
+            comandaIn(next, comandaId),
+            "cancelled",
+            snapshot.at,
+          );
         }
         break;
       }
@@ -392,66 +431,61 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         const { lineId, quantity } = event;
         const line = order.lines.find((item) => item.lineId === lineId);
         if (!line) throw new Error(`Unknown line ${lineId}`);
-        next.orders = {
-          ...next.orders,
-          [event.orderId]: {
-            ...order,
-            lines: changeQuantity(order.lines, lineId, -quantity),
-            version: order.version + 1,
-            updatedAt: snapshot.at,
-            updatedBy: snapshot.actor,
-            sentQuantities: addQuantity(
-              order.sentQuantities,
-              lineId,
-              -quantity,
-            ),
-            cancelledLines: [
-              ...order.cancelledLines,
-              {
-                line: { ...line, quantity },
-                header: order.header,
-                at: snapshot.at,
-                by: snapshot.actor,
-                reason: event.reason,
-              },
-            ],
-          },
+        next.orders[event.orderId] = {
+          ...order,
+          lines: changeQuantity(order.lines, lineId, -quantity),
+          version: order.version + 1,
+          updatedAt: snapshot.at,
+          updatedBy: snapshot.actor,
+          sentQuantities: addQuantity(order.sentQuantities, lineId, -quantity),
+          cancelledLines: [
+            ...order.cancelledLines,
+            {
+              line: { ...line, quantity },
+              header: order.header,
+              at: snapshot.at,
+              by: snapshot.actor,
+              reason: event.reason,
+            },
+          ],
         };
         for (const part of event.comandas) {
-          const comanda = next.comandas[part.comandaId];
-          comanda.updatedAt = snapshot.at;
-          comanda.cancelledQuantities = addQuantity(
-            comanda.cancelledQuantities,
-            lineId,
-            part.quantity,
-          );
+          const previous = comandaIn(next, part.comandaId);
+          const comanda: Comanda = {
+            ...previous,
+            updatedAt: snapshot.at,
+            cancelledQuantities: addQuantity(
+              previous.cancelledQuantities,
+              lineId,
+              part.quantity,
+            ),
+          };
           const nothingLeft = comanda.lines.every(
             (item) => remainingQuantity(comanda, item.lineId) === 0,
           );
-          if (nothingLeft) recordStatus(comanda, "cancelled", snapshot.at);
+          next.comandas[part.comandaId] = nothingLeft
+            ? withStatus(comanda, "cancelled", snapshot.at)
+            : comanda;
         }
         break;
       }
       case "cancellation-acknowledged":
-        next.comandas[event.comandaId].acknowledged = {
-          at: snapshot.at,
-          by: snapshot.actor,
+        next.comandas[event.comandaId] = {
+          ...comandaIn(next, event.comandaId),
+          acknowledged: { at: snapshot.at, by: snapshot.actor },
         };
         break;
       case "sale-voided":
-        next.orders = {
-          ...next.orders,
-          [event.orderId]: {
-            ...next.orders[event.orderId],
-            status: "void",
-            saleVoid: {
-              at: snapshot.at,
-              by: snapshot.actor,
-              reason: event.reason,
-              paymentId: event.paymentId,
-              amountCents: event.amountCents,
-              refundMethod: event.refundMethod,
-            },
+        next.orders[event.orderId] = {
+          ...next.orders[event.orderId],
+          status: "void",
+          saleVoid: {
+            at: snapshot.at,
+            by: snapshot.actor,
+            reason: event.reason,
+            paymentId: event.paymentId,
+            amountCents: event.amountCents,
+            refundMethod: event.refundMethod,
           },
         };
         break;
@@ -490,25 +524,34 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         break;
       }
       case "category-created":
-        next.menu.createdCategories.push(event.category);
+        next.menu = {
+          ...next.menu,
+          createdCategories: [...next.menu.createdCategories, event.category],
+        };
         break;
       case "category-updated": {
         const existing = Object.hasOwn(next.menu.categories, event.categoryId)
           ? next.menu.categories[event.categoryId]
           : undefined;
-        next.menu.categories = {
-          ...next.menu.categories,
-          [event.categoryId]: { ...existing, ...event.changes },
+        next.menu = {
+          ...next.menu,
+          categories: {
+            ...next.menu.categories,
+            [event.categoryId]: { ...existing, ...event.changes },
+          },
         };
         break;
       }
       case "categories-reordered":
-        next.menu.categoryOrder = event.categoryIds;
+        next.menu = { ...next.menu, categoryOrder: event.categoryIds };
         break;
       case "products-reordered": {
-        next.menu.productOrder = {
-          ...next.menu.productOrder,
-          [event.categoryId]: event.productIds,
+        next.menu = {
+          ...next.menu,
+          productOrder: {
+            ...next.menu.productOrder,
+            [event.categoryId]: event.productIds,
+          },
         };
         break;
       }
@@ -517,13 +560,16 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
         const previous = Object.hasOwn(edits.changes, event.optionId)
           ? edits.changes[event.optionId]
           : undefined;
-        next.menu.modifierOptions = {
-          ...next.menu.modifierOptions,
-          [event.groupId]: {
-            ...edits,
-            changes: {
-              ...edits.changes,
-              [event.optionId]: { ...previous, ...event.changes },
+        next.menu = {
+          ...next.menu,
+          modifierOptions: {
+            ...next.menu.modifierOptions,
+            [event.groupId]: {
+              ...edits,
+              changes: {
+                ...edits.changes,
+                [event.optionId]: { ...previous, ...event.changes },
+              },
             },
           },
         };
@@ -531,19 +577,31 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
       }
       case "modifier-option-added": {
         const edits = groupOptionEdits(next.menu, event.groupId);
-        next.menu.modifierOptions = {
-          ...next.menu.modifierOptions,
-          [event.groupId]: { ...edits, added: [...edits.added, event.option] },
+        next.menu = {
+          ...next.menu,
+          modifierOptions: {
+            ...next.menu.modifierOptions,
+            [event.groupId]: {
+              ...edits,
+              added: [...edits.added, event.option],
+            },
+          },
         };
         break;
       }
       case "modifier-group-created":
-        next.menu.createdGroups.push(event.group);
+        next.menu = {
+          ...next.menu,
+          createdGroups: [...next.menu.createdGroups, event.group],
+        };
         break;
       case "product-groups-set":
-        next.menu.productGroups = {
-          ...next.menu.productGroups,
-          [event.productId]: event.groupIds,
+        next.menu = {
+          ...next.menu,
+          productGroups: {
+            ...next.menu.productGroups,
+            [event.productId]: event.groupIds,
+          },
         };
         break;
       default: {
@@ -552,10 +610,5 @@ export function applyBatch(state: PosState, batch: CommandBatch): PosState {
       }
     }
   }
-  next.applied = { ...next.applied, [snapshot.commandId]: identity };
-  return next;
-}
-
-export function replay(batches: readonly CommandBatch[]): PosState {
-  return batches.reduce(applyBatch, emptyState());
+  next.applied[snapshot.commandId] = identity;
 }

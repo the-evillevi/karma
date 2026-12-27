@@ -39,9 +39,7 @@ export function createMemoryStorage(
       return result;
     },
     load: async () => structuredClone(batches),
-    count: async () => {
-      throw new Error("not implemented");
-    },
+    count: async () => batches.length,
     append: async (batch) => {
       if (batches.some((stored) => stored.commandId === batch.commandId))
         return;
@@ -111,12 +109,7 @@ export class PosStore {
     return this.storage.exclusive(async () => {
       await this.recovery;
       if (this.problem) throw new StoreOutOfSyncError();
-      const batches = await this.storage.load();
-      for (const batch of batches) {
-        if (!Object.hasOwn(this.state.applied, batch.commandId)) {
-          this.publish(batch, applyBatch(this.state, batch));
-        }
-      }
+      await this.applyUnheardBatches();
       await this.recovery;
       if (this.problem) throw new StoreOutOfSyncError();
       const snapshot = structuredClone(decide(this.state));
@@ -147,6 +140,15 @@ export class PosStore {
 
   close(): void {
     this.unsubscribeStorage();
+  }
+
+  private async applyUnheardBatches(): Promise<void> {
+    if ((await this.storage.count()) === this.batches.length) return;
+    for (const batch of await this.storage.load()) {
+      if (!Object.hasOwn(this.state.applied, batch.commandId)) {
+        this.publish(batch, applyBatch(this.state, batch));
+      }
+    }
   }
 
   private publish(batch: CommandBatch, next: PosState): void {
