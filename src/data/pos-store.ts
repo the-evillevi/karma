@@ -3,6 +3,7 @@ import { applyBatch, replay } from "../domain/journal.ts";
 
 export interface JournalStorage {
   load(): Promise<CommandBatch[]>;
+  count(): Promise<number>;
   append(batch: CommandBatch): Promise<void>;
   subscribe(listener: (batch: CommandBatch) => void): () => void;
   exclusive<T>(task: () => Promise<T>): Promise<T>;
@@ -38,6 +39,7 @@ export function createMemoryStorage(
       return result;
     },
     load: async () => structuredClone(batches),
+    count: async () => batches.length,
     append: async (batch) => {
       if (batches.some((stored) => stored.commandId === batch.commandId))
         return;
@@ -74,7 +76,7 @@ export class PosStore {
       else store.receive(batch);
     });
     try {
-      const batches = structuredClone(await storage.load());
+      const batches = await storage.load();
       store.state = replay(batches);
       store.batches = store.uniqueBatches(batches);
       loaded = true;
@@ -107,12 +109,7 @@ export class PosStore {
     return this.storage.exclusive(async () => {
       await this.recovery;
       if (this.problem) throw new StoreOutOfSyncError();
-      const batches = await this.storage.load();
-      for (const batch of batches) {
-        if (!Object.hasOwn(this.state.applied, batch.commandId)) {
-          this.publish(batch, applyBatch(this.state, batch));
-        }
-      }
+      await this.applyUnheardBatches();
       await this.recovery;
       if (this.problem) throw new StoreOutOfSyncError();
       const snapshot = structuredClone(decide(this.state));
@@ -145,6 +142,15 @@ export class PosStore {
     this.unsubscribeStorage();
   }
 
+  private async applyUnheardBatches(): Promise<void> {
+    if ((await this.storage.count()) === this.batches.length) return;
+    for (const batch of await this.storage.load()) {
+      if (!Object.hasOwn(this.state.applied, batch.commandId)) {
+        this.publish(batch, applyBatch(this.state, batch));
+      }
+    }
+  }
+
   private publish(batch: CommandBatch, next: PosState): void {
     if (next === this.state) return;
     this.batches.push(structuredClone(batch));
@@ -158,9 +164,7 @@ export class PosStore {
 
   private uniqueBatches(batches: readonly CommandBatch[]): CommandBatch[] {
     return [
-      ...new Map(
-        batches.map((batch) => [batch.commandId, structuredClone(batch)]),
-      ).values(),
+      ...new Map(batches.map((batch) => [batch.commandId, batch])).values(),
     ];
   }
 
@@ -181,7 +185,7 @@ export class PosStore {
 
   private async resync(): Promise<void> {
     try {
-      const batches = structuredClone(await this.storage.load());
+      const batches = await this.storage.load();
       let next = replay(batches);
       for (const batch of this.buffered.splice(0)) {
         const applied = applyBatch(next, batch);
