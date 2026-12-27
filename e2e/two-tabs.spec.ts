@@ -83,6 +83,11 @@ test("one account cannot be charged in two tabs, even if one hears late", async 
 
   await first.getByRole("button", { name: "Registrar pago" }).click();
   await expect(
-    first.getByText("Esta cuenta ya fue cobrada y no se puede modificar."),
+    first.getByText(
+      "Esta cuenta ya se cobró en otra pantalla. No la cobres otra vez.",
+    ),
   ).toBeVisible();
+  await expect(
+    first.getByRole("article", { name: "Ticket A-0001" }),
+  ).toHaveCount(0);
 });
