@@ -47,3 +47,42 @@ test("[A] Lo que captura otra pestaña no toca la orden que estoy cobrando", asy
   await expect(order(first).getByText("Sin productos")).toBeVisible();
   await expect(total(second)).toHaveText("$50.00");
 });
+
+test("one account cannot be charged in two tabs, even if one hears late", async ({
+  context,
+}) => {
+  const first = await context.newPage();
+  await first.addInitScript(() => {
+    const Native = window.BroadcastChannel;
+    window.BroadcastChannel = class extends Native {
+      override set onmessage(listener: (event: MessageEvent) => void) {
+        super.onmessage = (event: MessageEvent) => {
+          setTimeout(() => listener(event), 4000);
+        };
+      }
+    };
+  });
+  await first.goto("/");
+  await signIn(first, PIN.barra);
+  await addWithOptions(first, "Americano", "$50.00");
+  await first.getByRole("button", { name: "Cobrar · $50.00" }).click();
+  await first.getByRole("radio", { name: "Tarjeta manual" }).click();
+
+  const second = await openTab(context);
+  await second.getByRole("link", { name: "Cuentas abiertas" }).click();
+  await second
+    .getByRole("listitem", { name: "Cuenta A-0001" })
+    .getByRole("button", { name: "Abrir" })
+    .click();
+  await second.getByRole("button", { name: "Cobrar · $50.00" }).click();
+  await second.getByRole("radio", { name: "Tarjeta manual" }).click();
+  await second.getByRole("button", { name: "Registrar pago" }).click();
+  await expect(
+    second.getByRole("article", { name: "Ticket A-0001" }),
+  ).toBeVisible();
+
+  await first.getByRole("button", { name: "Registrar pago" }).click();
+  await expect(
+    first.getByText("Esta cuenta ya fue cobrada y no se puede modificar."),
+  ).toBeVisible();
+});

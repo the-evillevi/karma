@@ -284,6 +284,17 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
 });
 
 describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
+  it("[A] Abrir con muchas ventas no hace esperar", async () => {
+    const storage = createMemoryStorage(paidAccounts(1200));
+    const start = performance.now();
+    const store = await PosStore.open(storage);
+    const elapsed = performance.now() - start;
+    expect(Object.keys(store.getState().orders)).toHaveLength(1200);
+    expect(store.getState().lastFolioNumber).toBe(1200);
+    expect(elapsed).toBeLessThan(2000);
+    store.close();
+  });
+
   it("[A] Guardar no se hace más lento con las ventas", async () => {
     const backing = createMemoryStorage(paidAccounts(1200));
     const load = vi.fn(() => backing.load());

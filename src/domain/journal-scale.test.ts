@@ -227,7 +227,7 @@ function frozen<T>(value: T): T {
 }
 
 describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
-  it("[A] Abrir con muchas ventas no hace esperar", () => {
+  it("replays 1,200 paid accounts well within the time to open", () => {
     const journal = paidAccounts(1200);
     const start = performance.now();
     const state = replay(journal);
