@@ -66,22 +66,26 @@ export async function createRxdbStorage(options: {
     throw error;
   }
   const collection = database.command_batches;
+  const stored = collection.storageInstance;
+  const everyBatchInOrder = collection
+    .find({ selector: {}, sort: [{ seq: "asc" }] })
+    .getPreparedQuery();
+  const everyBatch = collection.count().getPreparedQuery();
+  const countStored = async () => (await stored.count(everyBatch)).count;
   return {
     exclusive: (task) => exclusive(options.name, task),
     load: async () => {
-      const documents = await collection
-        .find({ selector: {}, sort: [{ seq: "asc" }] })
-        .exec();
-      return documents.map((document) => document.toMutableJSON().batch);
+      const { documents } = await stored.query(everyBatchInOrder);
+      return documents.map((document) => structuredClone(document.batch));
     },
-    count: () => collection.count().exec(),
+    count: countStored,
     append: async (batch) => {
       const snapshot = structuredClone(batch);
       if (await collection.findOne(snapshot.commandId).exec()) return;
       try {
         await collection.insert({
           commandId: snapshot.commandId,
-          seq: await collection.count().exec(),
+          seq: await countStored(),
           at: snapshot.at,
           batch: snapshot,
         });
