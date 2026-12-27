@@ -166,6 +166,19 @@ export function describeJournalStorage(
       await subject.cleanup();
     });
 
+    it("counts each stored batch once, including those of another tab", async () => {
+      const subject = await make();
+      expect(await subject.storage.count()).toBe(0);
+      await subject.storage.append(batchOf("op-1", "10:05"));
+      await subject.storage.append(batchOf("op-1", "10:05"));
+      const other = await subject.secondTab();
+      await other.append(batchOf("op-2", "10:06"));
+      await eventually(async () =>
+        expect(await subject.storage.count()).toBe(2),
+      );
+      await subject.cleanup();
+    });
+
     it("does not let callers change what is stored", async () => {
       const subject = await make();
       const batch = saveOrder(emptyState(), meta("op-1", sofi), {

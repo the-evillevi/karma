@@ -3,6 +3,7 @@ import { applyBatch, replay } from "../domain/journal.ts";
 
 export interface JournalStorage {
   load(): Promise<CommandBatch[]>;
+  count(): Promise<number>;
   append(batch: CommandBatch): Promise<void>;
   subscribe(listener: (batch: CommandBatch) => void): () => void;
   exclusive<T>(task: () => Promise<T>): Promise<T>;
@@ -38,6 +39,9 @@ export function createMemoryStorage(
       return result;
     },
     load: async () => structuredClone(batches),
+    count: async () => {
+      throw new Error("not implemented");
+    },
     append: async (batch) => {
       if (batches.some((stored) => stored.commandId === batch.commandId))
         return;

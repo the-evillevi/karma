@@ -12,6 +12,7 @@ import {
   mesa,
   meta,
   mostrador,
+  paidAccounts,
 } from "../domain/testing.ts";
 import {
   PosStore,
@@ -203,6 +204,7 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
     const failing: JournalStorage = {
       exclusive: (task) => task(),
       load: async () => [],
+      count: async () => 0,
       append: async () => {
         throw new Error("QuotaExceededError");
       },
@@ -278,5 +280,45 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
     const [loaded] = await storage.load();
     expect(loaded).toEqual(batch);
     expect(loaded).not.toBe(batch);
+  });
+});
+
+describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
+  it("[A] Guardar no se hace más lento con las ventas", async () => {
+    const backing = createMemoryStorage(paidAccounts(1200));
+    const load = vi.fn(() => backing.load());
+    const store = await PosStore.open({ ...backing, load });
+    load.mockClear();
+    const start = performance.now();
+    await store.run((state) =>
+      saveOrder(state, meta("nueva", luis), {
+        orderId: "nueva",
+        header: mesa(3),
+        lines: linesOf([americano]),
+      }),
+    );
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(load).not.toHaveBeenCalled();
+    expect(store.getState().orders.nueva.folio).toBe("A-1201");
+    expect(await backing.load()).toHaveLength(3601);
+    store.close();
+  });
+
+  it("decides on what another tab saved even before hearing about it", async () => {
+    const backing = createMemoryStorage();
+    const deaf = await PosStore.open({ ...backing, subscribe: () => () => {} });
+    const other = await PosStore.open(backing);
+    await other.commit(mesa3(other));
+    const state = await deaf.run((current) =>
+      saveOrder(current, meta("op-2", luis), {
+        orderId: "o-2",
+        header: mesa(4),
+        lines: linesOf([brownie]),
+      }),
+    );
+    expect(state.orders["o-1"].folio).toBe("A-0001");
+    expect(state.orders["o-2"].folio).toBe("A-0002");
+    deaf.close();
+    other.close();
   });
 });

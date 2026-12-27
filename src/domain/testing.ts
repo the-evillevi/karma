@@ -1,7 +1,17 @@
 import rawCatalog from "../../catalog/catalog.json";
 import { findProduct, parseCatalog } from "./catalog.ts";
 import type { Catalog, Product } from "./catalog.ts";
-import type { Actor, CommandMeta, OrderHeader } from "./journal.ts";
+import { closeSale } from "./checkout.ts";
+import { sendComanda } from "./comanda.ts";
+import { saveOrder } from "./commands.ts";
+import { applyBatch, emptyState } from "./journal.ts";
+import type {
+  Actor,
+  CommandBatch,
+  CommandMeta,
+  OrderHeader,
+  PosState,
+} from "./journal.ts";
 import { addLine } from "./order.ts";
 import type { LineModifier, OrderLine } from "./order.ts";
 
@@ -106,4 +116,47 @@ export function rejectionOf(action: () => unknown): string {
     throw error;
   }
   return "not rejected";
+}
+
+export function journalOf(
+  start: PosState,
+  steps: ((state: PosState) => CommandBatch)[],
+): CommandBatch[] {
+  let state = start;
+  return steps.map((step) => {
+    const batch = step(state);
+    state = applyBatch(state, batch);
+    return batch;
+  });
+}
+
+export function paidAccounts(count: number): CommandBatch[] {
+  return Array.from({ length: count }, (_, index) => {
+    const id = index + 1;
+    const orderId = `cuenta-${id}`;
+    return journalOf({ ...emptyState(), lastFolioNumber: index }, [
+      (state) =>
+        saveOrder(state, meta(`guardar-${id}`, luis), {
+          orderId,
+          header: mostrador,
+          lines: linesOf([americano, 2], [latte, 1, [amareto]], [brownie]),
+        }),
+      (state) =>
+        sendComanda(state, meta(`enviar-${id}`, luis), {
+          orderId,
+          comandaId: `comanda-${id}`,
+        }),
+      (state) =>
+        closeSale(
+          state,
+          meta(`cobrar-${id}`, luis),
+          {
+            orderId,
+            tipCents: 0,
+            payment: { method: "cash", receivedCents: 100000 },
+          },
+          1600,
+        ),
+    ]);
+  }).flat();
 }
