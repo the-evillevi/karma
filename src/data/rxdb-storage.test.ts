@@ -8,7 +8,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { PosStore } from "./pos-store.ts";
 import { saveOrder } from "../domain/commands.ts";
 import { replay } from "../domain/journal.ts";
-import { americano, linesOf, luis, mesa, meta } from "../domain/testing.ts";
+import {
+  americano,
+  linesOf,
+  luis,
+  mesa,
+  meta,
+  paidAccounts,
+} from "../domain/testing.ts";
 import { createRxdbStorage } from "./rxdb-storage.ts";
 import type { RxdbJournalStorage } from "./rxdb-storage.ts";
 import { describeJournalStorage } from "./storage-contract.ts";
@@ -65,6 +72,34 @@ it("concurrent appends replay in the order they were applied live", async () => 
     right.close();
     vi.unstubAllGlobals();
   }
+});
+
+it("saves an operation without reading the ones already stored", async () => {
+  const memory = getRxStorageMemory();
+  const reads = vi.fn();
+  const engine: typeof memory = {
+    ...memory,
+    createStorageInstance: async (params) => {
+      const instance = await memory.createStorageInstance(params);
+      if (params.collectionName !== "command_batches") return instance;
+      const query = instance.query.bind(instance);
+      instance.query = (prepared) => {
+        reads();
+        return query(prepared);
+      };
+      return instance;
+    },
+  };
+  const storage = await createRxdbStorage({
+    name: `reads${randomUUID().replaceAll("-", "")}`,
+    storage: wrappedValidateAjvStorage({ storage: engine }),
+  });
+  instances.add(storage);
+  const journal = paidAccounts(2);
+  for (const batch of journal) await storage.append(batch);
+  expect(reads).not.toHaveBeenCalled();
+  expect(await storage.load()).toEqual(journal);
+  expect(reads).toHaveBeenCalledTimes(1);
 });
 
 afterEach(async () => {
