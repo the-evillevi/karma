@@ -78,13 +78,10 @@ export async function createRxdbStorage(options: {
     append: async (batch) => {
       const snapshot = structuredClone(batch);
       if (await collection.findOne(snapshot.commandId).exec()) return;
-      const [last] = await collection
-        .find({ selector: {}, sort: [{ seq: "desc" }], limit: 1 })
-        .exec();
       try {
         await collection.insert({
           commandId: snapshot.commandId,
-          seq: last ? last.seq + 1 : 0,
+          seq: await collection.count().exec(),
           at: snapshot.at,
           batch: snapshot,
         });

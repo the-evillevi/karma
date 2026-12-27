@@ -76,7 +76,7 @@ export class PosStore {
       else store.receive(batch);
     });
     try {
-      const batches = structuredClone(await storage.load());
+      const batches = await storage.load();
       store.state = replay(batches);
       store.batches = store.uniqueBatches(batches);
       loaded = true;
@@ -164,9 +164,7 @@ export class PosStore {
 
   private uniqueBatches(batches: readonly CommandBatch[]): CommandBatch[] {
     return [
-      ...new Map(
-        batches.map((batch) => [batch.commandId, structuredClone(batch)]),
-      ).values(),
+      ...new Map(batches.map((batch) => [batch.commandId, batch])).values(),
     ];
   }
 
@@ -187,7 +185,7 @@ export class PosStore {
 
   private async resync(): Promise<void> {
     try {
-      const batches = structuredClone(await this.storage.load());
+      const batches = await this.storage.load();
       let next = replay(batches);
       for (const batch of this.buffered.splice(0)) {
         const applied = applyBatch(next, batch);
