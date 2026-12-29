@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
+import type { Account, BusinessAccount } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
 import { findUserByPinDigest } from "../domain/access.ts";
@@ -25,10 +26,11 @@ import { newId } from "./ids.ts";
 
 type AppContextValue = {
   store: PosStore;
-  users: readonly User[];
+  account: BusinessAccount;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
+  createAdmin: (pin: string) => Promise<void>;
   signOut: () => void;
 };
 
@@ -56,18 +58,27 @@ export function deviceId(): string {
 
 type AppProviderProps = {
   store: PosStore;
-  users: readonly User[];
-  initialUser?: User;
+  account: BusinessAccount;
+  initialUserId?: string;
   children: ReactNode;
 };
 
 export function AppProvider({
   store,
-  users,
-  initialUser,
+  account,
+  initialUserId,
   children,
 }: AppProviderProps) {
-  const [user, setUser] = useState<User | null>(initialUser ?? null);
+  const { users } = useSyncExternalStore(
+    (onChange) => store.subscribe(onChange),
+    () => store.getState(),
+  );
+  const [user, setUser] = useState<User | null>(
+    () => users.find((candidate) => candidate.userId === initialUserId) ?? null,
+  );
+  const createAdmin = useCallback(async (pin: string) => {
+    throw new Error(`not implemented: ${pin.length}`);
+  }, []);
   const problem = useSyncExternalStore(
     (onChange) => store.subscribe(onChange),
     () => store.getProblem(),
@@ -82,8 +93,8 @@ export function AppProvider({
   );
   const signOut = useCallback(() => setUser(null), []);
   const value = useMemo(
-    () => ({ store, users, user, problem, signIn, signOut }),
-    [store, users, user, problem, signIn, signOut],
+    () => ({ store, account, user, problem, signIn, createAdmin, signOut }),
+    [store, account, user, problem, signIn, createAdmin, signOut],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -102,8 +113,15 @@ export function useMenu(): Catalog {
 }
 
 export function useSession() {
-  const { user, signIn, signOut } = useApp();
-  return { user, signIn, signOut };
+  const { user, signIn, createAdmin, signOut } = useApp();
+  return { user, signIn, createAdmin, signOut };
+}
+
+export function useBusinessAccount(): {
+  account: Account | null;
+  authorize: (email: string, password: string) => Promise<void>;
+} {
+  throw new Error("not implemented");
 }
 
 export function useStoreProblem(): Error | null {

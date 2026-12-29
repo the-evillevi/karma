@@ -1,34 +1,102 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { ACCOUNT_KEY, BusinessAccount } from "../data/business-account.ts";
+import type { Account, Authenticate } from "../data/business-account.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import type { Role, User } from "../domain/access.ts";
 import { AppProvider } from "./context.tsx";
 import { resetDraftCache } from "./draft.ts";
 import { ToastProvider } from "./toast.tsx";
-import { PILOT_USERS } from "./users.ts";
 
-export function pilotUser(role: Role): User {
+export const PILOT_USERS: readonly User[] = [
+  {
+    userId: "u-admin",
+    name: "Admin",
+    role: "admin",
+    pinDigest:
+      "e27aa2a5c116742b80903e208a4b650fc073318b83e9eccd64354e43f557b6f4",
+    active: true,
+  },
+  {
+    userId: "u-barra",
+    name: "Barra",
+    role: "barra",
+    pinDigest:
+      "cd57ba41ea510858f239c96d46144fc7b9758d002e9f5556127fb00b7f71282e",
+    active: true,
+  },
+  {
+    userId: "u-mesero",
+    name: "Mesero",
+    role: "mesero",
+    pinDigest:
+      "ae54c64095c2ee77dcdec6ad728dd1c1a69ec614a1d62cd157c465b3bf37454a",
+    active: true,
+  },
+];
+
+export const carlos: Account = {
+  accountId: "cuenta-carlos",
+  email: "carlos@ejemplo.com",
+};
+
+export function testAccount(
+  signedIn: Account | null,
+  authenticate: Authenticate = async () => carlos,
+): BusinessAccount {
+  const stored = new Map<string, string>();
+  if (signedIn) stored.set(ACCOUNT_KEY, JSON.stringify(signedIn));
+  return new BusinessAccount(
+    {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => void stored.set(key, value),
+    },
+    authenticate,
+  );
+}
+
+export async function typePin(pin: string) {
+  for (const digit of pin) {
+    await userEvent.click(screen.getByRole("button", { name: digit }));
+  }
+}
+
+function pilotUserId(role: Role): string {
   const user = PILOT_USERS.find((candidate) => candidate.role === role);
   if (!user) throw new Error(`No pilot user with role ${role}`);
-  return user;
+  return user.userId;
+}
+
+async function storeUsers(storage: JournalStorage, users: readonly User[]) {
+  if (users.length === 0) return;
+  await storage.append({
+    commandId: "usuarios-de-prueba",
+    at: "2026-11-15T08:00:00.000-06:00",
+    actor: { userId: "u-admin", name: "Admin", role: "admin" },
+    deviceId: "caja-1",
+    events: users.map((user) => ({ type: "user-created", user })),
+  });
 }
 
 type RenderAppOptions = {
   as?: Role;
   storage?: JournalStorage;
   users?: readonly User[];
+  account?: BusinessAccount;
 };
 
 export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   resetDraftCache();
   const storage = options.storage ?? createMemoryStorage();
+  await storeUsers(storage, options.users ?? PILOT_USERS);
   const store = await PosStore.open(storage);
   const view = render(
     <AppProvider
       store={store}
-      users={options.users ?? PILOT_USERS}
-      initialUser={options.as ? pilotUser(options.as) : undefined}
+      account={options.account ?? testAccount(carlos)}
+      initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>
     </AppProvider>,

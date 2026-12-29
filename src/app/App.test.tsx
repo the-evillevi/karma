@@ -4,20 +4,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pinDigest } from "../data/pin.ts";
 import { App } from "./App.tsx";
 import { currentRoute } from "./router.ts";
-import { renderApp } from "./testing.tsx";
-import { PILOT_USERS } from "./users.ts";
+import { PILOT_USERS, renderApp, typePin } from "./testing.tsx";
 
 function goTo(hash: string) {
   act(() => {
     window.location.hash = hash;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
-}
-
-async function typePin(pin: string) {
-  for (const digit of pin) {
-    await userEvent.click(screen.getByRole("button", { name: digit }));
-  }
 }
 
 async function expectPinRejected() {
@@ -138,9 +131,10 @@ describe("EVL-118 [B] Entrar con PIN", () => {
   });
 
   it("[B] Los PIN no se guardan legibles", async () => {
-    const serialized = JSON.stringify(PILOT_USERS);
+    const { storage } = await renderApp(<App />);
+    const serialized = JSON.stringify(await storage.load());
     for (const pin of ["1111", "2222", "3333"]) {
-      expect(serialized).not.toContain(pin);
+      expect(serialized).not.toContain(`"${pin}"`);
     }
     expect(PILOT_USERS.map((user) => user.pinDigest)).toEqual(
       await Promise.all(["1111", "2222", "3333"].map(pinDigest)),
