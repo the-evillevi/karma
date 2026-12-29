@@ -2,13 +2,19 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountSignInError } from "../data/business-account.ts";
-import type { SignInFailure } from "../data/business-account.ts";
+import type { Account, SignInFailure } from "../data/business-account.ts";
 import { createMemoryStorage } from "../data/pos-store.ts";
 import { saveOrder } from "../domain/commands.ts";
 import { emptyState } from "../domain/journal.ts";
 import { americano, linesOf, luis, mesa, meta } from "../domain/testing.ts";
 import { App } from "./App.tsx";
-import { carlos, renderApp, testAccount, typePin } from "./testing.tsx";
+import {
+  CAFE_USERS,
+  carlos,
+  renderApp,
+  testAccount,
+  typePin,
+} from "./testing.tsx";
 
 function goTo(hash: string) {
   act(() => {
@@ -104,10 +110,7 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
 
   it.each<[SignInFailure, string]>([
     ["wrong-credentials", "Correo o contraseña incorrectos."],
-    [
-      "offline",
-      "Sin conexión. Para autorizar este dispositivo necesitas internet.",
-    ],
+    ["offline", "Sin conexión. Para iniciar sesión necesitas internet."],
     ["not-configured", "Falta conectar Karma con Supabase. Avisa a soporte."],
     [
       "unavailable",
@@ -155,5 +158,86 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
     await screen.findByRole("heading", { name: "Venta" });
     goTo("#/cuentas");
     expect(screen.getByText(/A-0001/)).toBeDefined();
+  });
+});
+
+describe("EVL-118 [D] PIN de Admin olvidado", () => {
+  async function forgetPin(
+    authenticate = async (): Promise<Account> => carlos,
+  ) {
+    const app = await renderApp(<App />, {
+      users: CAFE_USERS,
+      account: testAccount(carlos, authenticate),
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Olvidé mi PIN de Admin" }),
+    );
+    return app;
+  }
+
+  async function chooseTwice(pin: string) {
+    await screen.findByRole("heading", { name: "Crea tu PIN nuevo de Admin" });
+    await typePin(pin);
+    await screen.findByRole("heading", { name: "Repite tu PIN" });
+    await typePin(pin);
+  }
+
+  it("[D] El Admin que olvidó su PIN lo cambia con la cuenta del negocio", async () => {
+    await forgetPin();
+    await signInWith("carlos@ejemplo.com", "secreta");
+    await chooseTwice("8264");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Usuarios" })).toBeDefined();
+
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    await typePin("1111");
+    expect(
+      await within(screen.getByRole("main")).findByText("PIN incorrecto"),
+    ).toBeDefined();
+    await typePin("8264");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+  });
+
+  it.each<[SignInFailure, string]>([
+    ["wrong-credentials", "Correo o contraseña incorrectos."],
+    ["offline", "Sin conexión. Para iniciar sesión necesitas internet."],
+  ])(
+    "[D] Cambiar el PIN exige la cuenta de este dispositivo: %s",
+    async (reason, message) => {
+      const { storage } = await forgetPin(async () => {
+        throw new AccountSignInError(reason);
+      });
+      const before = await storage.load();
+      await signInWith("carlos@ejemplo.com", "mala");
+      expect((await screen.findByRole("alert")).textContent).toBe(message);
+      expect(screen.queryByText("Crea tu PIN nuevo de Admin")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(await storage.load()).toEqual(before);
+      await typePin("1111");
+      expect(
+        await screen.findByRole("heading", { name: "Venta" }),
+      ).toBeDefined();
+    },
+  );
+
+  it("[D] Cambiar el PIN exige la cuenta de este dispositivo: other-account", async () => {
+    await forgetPin(async () => ({
+      accountId: "otro-negocio",
+      email: "otra@ejemplo.com",
+    }));
+    await signInWith("otra@ejemplo.com", "secreta");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Esa no es la cuenta de este dispositivo.",
+    );
+    expect(screen.queryByText("Crea tu PIN nuevo de Admin")).toBeNull();
+  });
+
+  it("[D] El PIN nuevo no puede ser el de otra persona", async () => {
+    await forgetPin();
+    await signInWith("carlos@ejemplo.com", "secreta");
+    await chooseTwice("2222");
+    expect(await screen.findByText("Ese PIN ya está en uso.")).toBeDefined();
+    await chooseTwice("8264");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
   });
 });

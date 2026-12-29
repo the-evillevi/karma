@@ -105,6 +105,7 @@ const SIGN_IN_FAILURES: Record<SignInFailure, string> = {
   "wrong-credentials": "Correo o contraseña incorrectos.",
   offline: "Sin conexión. Para autorizar este dispositivo necesitas internet.",
   "not-configured": "Falta conectar Karma con Supabase. Avisa a soporte.",
+  "other-account": "Esa no es la cuenta de este dispositivo.",
   unavailable: "No se pudo iniciar sesión. Intenta de nuevo en un momento.",
 };
 

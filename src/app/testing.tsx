@@ -58,6 +58,10 @@ export function testAccount(
   );
 }
 
+export const CAFE_USERS: readonly User[] = PILOT_USERS.map((user) =>
+  user.role === "admin" ? { ...user, userId: carlos.accountId } : user,
+);
+
 export async function typePin(pin: string) {
   for (const digit of pin) {
     await userEvent.click(screen.getByRole("button", { name: digit }));

@@ -22,6 +22,7 @@ import {
   hasActiveAdmin,
   isPin,
   registerAdmin,
+  resetAdminPin,
   updateUser,
 } from "./users.ts";
 
@@ -287,4 +288,52 @@ describe("EVL-118 [D] Primer Admin", () => {
       ),
     ).toBe("admin-registered");
   });
+});
+
+describe("EVL-118 [D] PIN de Admin olvidado", () => {
+  const reset = (pin: string) => (state: PosState) =>
+    resetAdminPin(state, meta("pin-nuevo", admin), { pinDigest: digest(pin) });
+
+  it("[D] El Admin que olvidó su PIN lo cambia con la cuenta del negocio", () => {
+    const state = cafe(withSofi, reset("8264"));
+    expect(enter(state, "8264")).toMatchObject({
+      userId: admin.userId,
+      role: "admin",
+    });
+    expect(enter(state, "7391")).toBeNull();
+    expect(enter(state, "4821")).toMatchObject({ name: "Sofi" });
+  });
+
+  it("[D] El PIN nuevo no puede ser el de otra persona", () => {
+    expect(rejectionOf(() => reset("4821")(cafe(withSofi)))).toBe(
+      "duplicate-pin",
+    );
+  });
+
+  it.each([{ active: false }, { role: "mesero" } as const])(
+    "[D] La cuenta del negocio recupera el acceso de Admin (%o)",
+    (loss) => {
+      const state = cafe(
+        withSofi,
+        (current) =>
+          updateUser(current, meta("ascenso", admin), {
+            userId: sofi.userId,
+            role: "admin",
+          }),
+        (current) =>
+          updateUser(current, meta("baja", { ...sofi, role: "admin" }), {
+            userId: admin.userId,
+            name: "Carlos",
+            ...loss,
+          }),
+        reset("8264"),
+      );
+      expect(enter(state, "8264")).toMatchObject({
+        userId: admin.userId,
+        name: "Carlos",
+        role: "admin",
+        active: true,
+      });
+    },
+  );
 });

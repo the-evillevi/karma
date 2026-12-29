@@ -56,6 +56,33 @@ describe("EVL-118 [D] Cuenta del negocio en el dispositivo", () => {
     expect(account.current()).toBeNull();
   });
 
+  it("confirms the device's own account without changing the record", async () => {
+    const account = accountWith();
+    await account.signIn("carlos@ejemplo.com", "secreta");
+    const heard = vi.fn();
+    account.subscribe(heard);
+    expect(await account.confirm("carlos@ejemplo.com", "secreta")).toEqual(
+      carlos,
+    );
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm another account or a device without one", async () => {
+    await accountWith().signIn("carlos@ejemplo.com", "secreta");
+    const other = accountWith(async () => ({
+      accountId: "cuenta-2",
+      email: "otra@ejemplo.com",
+    }));
+    expect(await reasonOf(other.confirm("otra@ejemplo.com", "x"))).toBe(
+      "other-account",
+    );
+    expect(other.current()).toEqual(carlos);
+    window.localStorage.clear();
+    expect(await reasonOf(accountWith().confirm("a@b.mx", "x"))).toBe(
+      "other-account",
+    );
+  });
+
   it("hears a sign-in from another tab", () => {
     const account = accountWith();
     const heard = vi.fn();

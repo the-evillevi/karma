@@ -75,9 +75,30 @@ test.describe("dispositivo nuevo", () => {
     await page.getByLabel("Contraseña").fill(BUSINESS.password);
     await page.getByRole("button", { name: "Iniciar sesión" }).click();
     await expect(page.getByRole("alert")).toHaveText(
-      "Sin conexión. Para autorizar este dispositivo necesitas internet.",
+      "Sin conexión. Para iniciar sesión necesitas internet.",
     );
   });
+});
+
+test("[D] El Admin que olvidó su PIN lo cambia con la cuenta del negocio", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Olvidé mi PIN de Admin" }).click();
+  await signInBusiness(page);
+  await expect(page.getByText("Crea tu PIN nuevo de Admin")).toBeVisible();
+  await typePin(page, "8264");
+  await expect(page.getByText("Repite tu PIN")).toBeVisible();
+  await typePin(page, "8264");
+  await expect(page.getByRole("link", { name: "Usuarios" })).toBeVisible();
+
+  await page.reload();
+  await typePin(page, "1111");
+  await expect(
+    page.getByRole("main").getByText("PIN incorrecto"),
+  ).toBeVisible();
+  await signIn(page, "8264");
+  await expect(page.getByRole("banner")).toContainText("Admin");
 });
 
 test.describe("teléfono", () => {

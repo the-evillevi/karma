@@ -76,6 +76,14 @@ export function registerAdmin(
   });
 }
 
+export function resetAdminPin(
+  _state: PosState,
+  _meta: CommandMeta,
+  _input: { pinDigest: string },
+): CommandBatch {
+  throw new Error("not implemented");
+}
+
 export function createUser(
   state: PosState,
   meta: CommandMeta,

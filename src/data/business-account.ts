@@ -1,7 +1,11 @@
 export type Account = { accountId: string; email: string };
 
 export type SignInFailure =
-  "wrong-credentials" | "offline" | "not-configured" | "unavailable";
+  | "wrong-credentials"
+  | "offline"
+  | "not-configured"
+  | "unavailable"
+  | "other-account";
 
 export class AccountSignInError extends Error {
   readonly reason: SignInFailure;
@@ -61,6 +65,10 @@ export class BusinessAccount {
       this.listeners.delete(listener);
       window.removeEventListener("storage", hearOtherTab);
     };
+  }
+
+  async confirm(_email: string, _password: string): Promise<Account> {
+    throw new Error("not implemented");
   }
 
   async signIn(email: string, password: string): Promise<void> {
