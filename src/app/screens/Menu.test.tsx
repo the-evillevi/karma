@@ -24,7 +24,7 @@ import {
   meta,
 } from "../../domain/testing.ts";
 import { App } from "../App.tsx";
-import { renderApp } from "../testing.tsx";
+import { renderApp, usersBatch } from "../testing.tsx";
 
 function goTo(hash: string) {
   act(() => {
@@ -244,7 +244,7 @@ describe("EVL-119 [A] Review regressions", () => {
   });
 
   it("a second tap on a pending availability toggle is ignored", async () => {
-    const backing = createMemoryStorage();
+    const backing = createMemoryStorage([usersBatch()]);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;

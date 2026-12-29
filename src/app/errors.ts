@@ -1,3 +1,5 @@
+import { AccountSignInError } from "../data/business-account.ts";
+import type { SignInFailure } from "../data/business-account.ts";
 import { StorageWriteError } from "../data/pos-store.ts";
 import { CommandRejectedError } from "../domain/commands.ts";
 import { CUSTOMER_FIELD_LABELS } from "../domain/order-header.ts";
@@ -97,6 +99,19 @@ const DRAFT_CONFLICTS: Record<DraftConflict, string> = {
 
 export function draftConflictMessage(conflict: DraftConflict): string {
   return DRAFT_CONFLICTS[conflict];
+}
+
+const SIGN_IN_FAILURES: Record<SignInFailure, string> = {
+  "wrong-credentials": "Correo o contraseña incorrectos.",
+  offline: "Sin conexión. Para autorizar este dispositivo necesitas internet.",
+  "not-configured": "Falta conectar Karma con Supabase. Avisa a soporte.",
+  unavailable: "No se pudo iniciar sesión. Intenta de nuevo en un momento.",
+};
+
+export function signInMessage(error: unknown): string {
+  return SIGN_IN_FAILURES[
+    error instanceof AccountSignInError ? error.reason : "unavailable"
+  ];
 }
 
 export function errorMessage(error: unknown): string {

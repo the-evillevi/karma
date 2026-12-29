@@ -2,18 +2,29 @@ import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "../domain/access.ts";
-import { useSession, useStoreProblem } from "./context.tsx";
-import { hrefFor, mayOpenMenu, routesFor, useRoute } from "./router.ts";
+import { hasActiveAdmin } from "../domain/users.ts";
+import {
+  useBusinessAccount,
+  usePosState,
+  useSession,
+  useStoreProblem,
+} from "./context.tsx";
+import { hrefFor, mayOpen, routesFor, useRoute } from "./router.ts";
 import { Accounts } from "./screens/Accounts.tsx";
+import { AdminPin } from "./screens/AdminPin.tsx";
+import { BusinessSignIn } from "./screens/BusinessSignIn.tsx";
 import { Login } from "./screens/Login.tsx";
 import { Kitchen } from "./screens/Kitchen.tsx";
 import { Menu } from "./screens/Menu.tsx";
 import { Sales } from "./screens/Sales.tsx";
 import { Station } from "./screens/Station.tsx";
+import { Users } from "./screens/Users.tsx";
 
 export function App() {
   const route = useRoute();
   const { user, signOut } = useSession();
+  const { signedIn } = useBusinessAccount();
+  const { users } = usePosState();
   const problem = useStoreProblem();
 
   if (problem) {
@@ -31,9 +42,11 @@ export function App() {
     );
   }
 
+  if (!signedIn) return <BusinessSignIn />;
+  if (!hasActiveAdmin(users)) return <AdminPin />;
   if (!user) return <Login />;
 
-  const shown = route === "/menu" && !mayOpenMenu(user.role) ? "/" : route;
+  const shown = mayOpen(user.role, route) ? route : "/";
 
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
@@ -82,6 +95,7 @@ export function App() {
         {shown === "/cocina" && <Kitchen />}
         {shown === "/ventas" && <Sales />}
         {shown === "/menu" && <Menu />}
+        {shown === "/usuarios" && <Users />}
       </main>
     </div>
   );

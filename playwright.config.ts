@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { AUTHORIZED_DEVICE, SUPABASE_URL } from "./e2e/supabase.ts";
 
 export default defineConfig({
   testDir: "e2e",
@@ -13,9 +14,12 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
+    { name: "device", testMatch: "device.setup.ts" },
     {
       name: "tablet",
+      dependencies: ["device"],
       use: {
+        storageState: AUTHORIZED_DEVICE,
         ...devices["Desktop Chrome"],
         viewport: { width: 1180, height: 820 },
         hasTouch: true,
@@ -27,5 +31,9 @@ export default defineConfig({
     url: "http://localhost:4173",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    env: {
+      VITE_SUPABASE_URL: SUPABASE_URL,
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_prueba",
+    },
   },
 });

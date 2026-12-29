@@ -6,6 +6,7 @@ import type { Account, Authenticate } from "../data/business-account.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import type { Role, User } from "../domain/access.ts";
+import type { CommandBatch } from "../domain/journal.ts";
 import { AppProvider } from "./context.tsx";
 import { resetDraftCache } from "./draft.ts";
 import { ToastProvider } from "./toast.tsx";
@@ -69,15 +70,26 @@ function pilotUserId(role: Role): string {
   return user.userId;
 }
 
-async function storeUsers(storage: JournalStorage, users: readonly User[]) {
-  if (users.length === 0) return;
-  await storage.append({
+export function usersBatch(users: readonly User[] = PILOT_USERS): CommandBatch {
+  return {
     commandId: "usuarios-de-prueba",
     at: "2026-11-15T08:00:00.000-06:00",
     actor: { userId: "u-admin", name: "Admin", role: "admin" },
     deviceId: "caja-1",
     events: users.map((user) => ({ type: "user-created", user })),
-  });
+  };
+}
+
+async function storeUsers(storage: JournalStorage, users: readonly User[]) {
+  const { commandId, ...rest } = usersBatch(users);
+  const stored = await storage.load();
+  if (
+    users.length === 0 ||
+    stored.some((batch) => batch.commandId === commandId)
+  ) {
+    return;
+  }
+  await storage.append({ commandId, ...rest });
 }
 
 type RenderAppOptions = {

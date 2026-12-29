@@ -7,12 +7,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import type { Account, BusinessAccount } from "../data/business-account.ts";
+import type { BusinessAccount } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
-import { findUserByPinDigest } from "../domain/access.ts";
+import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
 import type { User } from "../domain/access.ts";
 import type { Catalog } from "../domain/catalog.ts";
+import { CommandRejectedError } from "../domain/commands.ts";
 import type {
   Actor,
   CommandBatch,
@@ -20,6 +21,7 @@ import type {
   PosState,
 } from "../domain/journal.ts";
 import { menuFor } from "../domain/menu.ts";
+import { activeUser, registerAdmin } from "../domain/users.ts";
 import { catalog } from "./catalog.ts";
 import { localIso } from "./clock.ts";
 import { newId } from "./ids.ts";
@@ -56,6 +58,15 @@ export function deviceId(): string {
   }
 }
 
+function commandMeta({ userId, name, role }: Actor): CommandMeta {
+  return {
+    commandId: newId(),
+    at: localIso(),
+    actor: { userId, name, role },
+    deviceId: deviceId(),
+  };
+}
+
 type AppProviderProps = {
   store: PosStore;
   account: BusinessAccount;
@@ -69,29 +80,42 @@ export function AppProvider({
   initialUserId,
   children,
 }: AppProviderProps) {
-  const { users } = useSyncExternalStore(
+  const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
+  const user = useSyncExternalStore(
     (onChange) => store.subscribe(onChange),
-    () => store.getState(),
+    () => activeUser(store.getState(), userId) ?? null,
   );
-  const [user, setUser] = useState<User | null>(
-    () => users.find((candidate) => candidate.userId === initialUserId) ?? null,
-  );
-  const createAdmin = useCallback(async (pin: string) => {
-    throw new Error(`not implemented: ${pin.length}`);
-  }, []);
   const problem = useSyncExternalStore(
     (onChange) => store.subscribe(onChange),
     () => store.getProblem(),
   );
   const signIn = useCallback(
     async (pin: string) => {
-      const found = findUserByPinDigest(users, await pinDigest(pin));
-      setUser(found);
+      const digest = await pinDigest(pin);
+      const found = findUserByPinDigest(store.getState().users, digest);
+      setUserId(found?.userId ?? null);
       return found !== null;
     },
-    [users],
+    [store],
   );
-  const signOut = useCallback(() => setUser(null), []);
+  const createAdmin = useCallback(
+    async (pin: string) => {
+      const signedIn = account.current();
+      if (!signedIn) throw new Error("The device is not authorized");
+      const meta = commandMeta({
+        userId: signedIn.accountId,
+        name: ROLE_LABELS.admin,
+        role: "admin",
+      });
+      const digest = await pinDigest(pin);
+      await store.run((state) =>
+        registerAdmin(state, meta, { pinDigest: digest }),
+      );
+      setUserId(signedIn.accountId);
+    },
+    [account, store],
+  );
+  const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
     () => ({ store, account, user, problem, signIn, createAdmin, signOut }),
     [store, account, user, problem, signIn, createAdmin, signOut],
@@ -117,11 +141,17 @@ export function useSession() {
   return { user, signIn, createAdmin, signOut };
 }
 
-export function useBusinessAccount(): {
-  account: Account | null;
-  authorize: (email: string, password: string) => Promise<void>;
-} {
-  throw new Error("not implemented");
+export function useBusinessAccount() {
+  const { account } = useApp();
+  const signedIn = useSyncExternalStore(
+    (onChange) => account.subscribe(onChange),
+    () => account.current(),
+  );
+  const authorize = useCallback(
+    (email: string, password: string) => account.signIn(email, password),
+    [account],
+  );
+  return { signedIn, authorize };
 }
 
 export function useStoreProblem(): Error | null {
@@ -136,19 +166,18 @@ export function useActor(): Actor {
 
 export function useCommand() {
   const { store, user } = useApp();
+  const userId = user?.userId ?? null;
   return useCallback(
     async (
       decide: (state: PosState, meta: CommandMeta) => CommandBatch,
     ): Promise<PosState> => {
-      if (!user) throw new Error("No user is signed in");
-      const meta: CommandMeta = {
-        commandId: newId(),
-        at: localIso(),
-        actor: { userId: user.userId, name: user.name, role: user.role },
-        deviceId: deviceId(),
-      };
-      return store.run((state) => decide(state, meta));
+      if (!userId) throw new Error("No user is signed in");
+      return store.run((state) => {
+        const current = activeUser(state, userId);
+        if (!current) throw new CommandRejectedError("not-allowed");
+        return decide(state, commandMeta(current));
+      });
     },
-    [store, user],
+    [store, userId],
   );
 }

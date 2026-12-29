@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
-import { renderApp } from "./testing.tsx";
+import { renderApp, usersBatch } from "./testing.tsx";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import { saveOrder } from "../domain/commands.ts";
@@ -58,7 +58,7 @@ async function chooseTable(table: number) {
 
 describe("Review regressions", () => {
   it("no se pierde un producto capturado mientras se guarda la cuenta", async () => {
-    const backing = createMemoryStorage();
+    const backing = createMemoryStorage([usersBatch()]);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -692,7 +692,7 @@ describe("EVL-203 [A] Una orden en captura por pestaña", () => {
 
 describe("EVL-205 [A] La orden sigue bloqueada mientras se guarda", () => {
   async function leaveAndComeBackWhile(action: string | RegExp) {
-    const backing = createMemoryStorage();
+    const backing = createMemoryStorage([usersBatch()]);
     let finish!: () => void;
     let fail!: (error: Error) => void;
     const gate = new Promise<void>((resolve, reject) => {
