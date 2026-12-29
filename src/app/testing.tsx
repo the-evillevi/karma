@@ -43,21 +43,6 @@ export const carlos: Account = {
   email: "carlos@ejemplo.com",
 };
 
-export function testAccount(
-  signedIn: Account | null,
-  authenticate: Authenticate = async () => carlos,
-): BusinessAccount {
-  const stored = new Map<string, string>();
-  if (signedIn) stored.set(ACCOUNT_KEY, JSON.stringify(signedIn));
-  return new BusinessAccount(
-    {
-      getItem: (key) => stored.get(key) ?? null,
-      setItem: (key, value) => void stored.set(key, value),
-    },
-    authenticate,
-  );
-}
-
 export const CAFE_USERS: readonly User[] = PILOT_USERS.map((user) =>
   user.role === "admin" ? { ...user, userId: carlos.accountId } : user,
 );
@@ -100,7 +85,7 @@ type RenderAppOptions = {
   as?: Role;
   storage?: JournalStorage;
   users?: readonly User[];
-  account?: BusinessAccount;
+  authenticate?: Authenticate;
 };
 
 export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
@@ -108,10 +93,18 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const storage = options.storage ?? createMemoryStorage();
   await storeUsers(storage, options.users ?? PILOT_USERS);
   const store = await PosStore.open(storage);
+  if (store.getState().users.length > 0) {
+    window.localStorage.setItem(ACCOUNT_KEY, JSON.stringify(carlos));
+  }
   const view = render(
     <AppProvider
       store={store}
-      account={options.account ?? testAccount(carlos)}
+      account={
+        new BusinessAccount(
+          window.localStorage,
+          options.authenticate ?? (async () => carlos),
+        )
+      }
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

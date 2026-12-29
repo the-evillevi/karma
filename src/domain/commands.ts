@@ -60,6 +60,7 @@ export type CommandRejection =
   | "invalid-user-name"
   | "invalid-pin"
   | "duplicate-pin"
+  | "duplicate-user"
   | "unknown-user"
   | "last-admin"
   | "admin-registered";

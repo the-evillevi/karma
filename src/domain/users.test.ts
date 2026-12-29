@@ -251,6 +251,19 @@ describe("EVL-118 [C] Usuarios", () => {
     ).toBe("unknown-user");
   });
 
+  it("creating a user never replaces an existing one", () => {
+    expect(
+      rejectionOf(() =>
+        createUser(cafe(), meta("c1", admin), {
+          userId: admin.userId,
+          name: "Otra",
+          role: "mesero",
+          pinDigest: digest("5555"),
+        }),
+      ),
+    ).toBe("duplicate-user");
+  });
+
   it("[C] Un PIN tiene cuatro dígitos", () => {
     expect(["4821", "0000"].map(isPin)).toEqual([true, true]);
     expect(["482", "48210", "48a1", "", " 482"].map(isPin)).toEqual([

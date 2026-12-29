@@ -5,15 +5,20 @@ import { AccountSignInError } from "../data/business-account.ts";
 import type { Account, SignInFailure } from "../data/business-account.ts";
 import { createMemoryStorage } from "../data/pos-store.ts";
 import { saveOrder } from "../domain/commands.ts";
-import { emptyState } from "../domain/journal.ts";
-import { americano, linesOf, luis, mesa, meta } from "../domain/testing.ts";
+import { closeSale } from "../domain/checkout.ts";
+import { emptyState, replay } from "../domain/journal.ts";
+import type { Actor } from "../domain/journal.ts";
+import { formatMXN } from "../domain/money.ts";
+import { orderTotals } from "../domain/order.ts";
+import { americano, linesOf, mesa, meta } from "../domain/testing.ts";
 import { App } from "./App.tsx";
+import { localIso } from "./clock.ts";
 import {
   CAFE_USERS,
   carlos,
   renderApp,
-  testAccount,
   typePin,
+  usersBatch,
 } from "./testing.tsx";
 
 function goTo(hash: string) {
@@ -23,7 +28,10 @@ function goTo(hash: string) {
   });
 }
 
-afterEach(() => goTo(""));
+afterEach(() => {
+  goTo("");
+  window.localStorage.clear();
+});
 
 async function signInWith(email: string, password: string) {
   await userEvent.type(screen.getByLabelText("Correo"), email);
@@ -31,9 +39,18 @@ async function signInWith(email: string, password: string) {
   await userEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
 }
 
+async function chooseTwice(title: string, pin: string) {
+  await screen.findByRole("heading", { name: title });
+  await typePin(pin);
+  await screen.findByRole("heading", { name: "Repite tu PIN" });
+  await typePin(pin);
+}
+
+const NEW_PIN = "Crea tu PIN nuevo de Admin";
+
 describe("EVL-118 [D] Cuenta del negocio", () => {
   it("[D] Un dispositivo nuevo pide iniciar sesión con correo", async () => {
-    await renderApp(<App />, { users: [], account: testAccount(null) });
+    await renderApp(<App />, { users: [] });
     expect(
       screen.getByRole("heading", { name: "Iniciar sesión" }),
     ).toBeDefined();
@@ -52,7 +69,7 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
     const authenticate = vi.fn(async () => carlos);
     const { storage } = await renderApp(<App />, {
       users: [],
-      account: testAccount(null, authenticate),
+      authenticate,
     });
     await signInWith(" carlos@ejemplo.com ", "una clave ");
     expect(authenticate).toHaveBeenCalledWith(
@@ -76,12 +93,20 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
 
   it("[D] Los PIN no coinciden", async () => {
     const { storage } = await renderApp(<App />, { users: [] });
+    await signInWith("carlos@ejemplo.com", "secreta");
+    await screen.findByRole("heading", { name: "Crea tu PIN de Admin" });
     await typePin("7391");
-    await screen.findByRole("heading", { name: "Repite tu PIN" });
+    const repeat = await screen.findByRole("heading", {
+      name: "Repite tu PIN",
+    });
+    expect(repeat.closest("[aria-live='polite']")).not.toBeNull();
     await typePin("7392");
     expect(
       await within(screen.getByRole("main")).findByText("Los PIN no coinciden"),
     ).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Los PIN no coinciden",
+    );
     expect(
       screen.getByRole("heading", { name: "Crea tu PIN de Admin" }),
     ).toBeDefined();
@@ -97,7 +122,7 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
       throw new Error("offline: entering with a PIN must not use the network");
     };
     try {
-      await renderApp(<App />, { account: testAccount(carlos, authenticate) });
+      await renderApp(<App />, { authenticate });
       await typePin("3333");
       expect(
         await screen.findByRole("heading", { name: "Venta" }),
@@ -121,9 +146,9 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
     async (reason, message) => {
       await renderApp(<App />, {
         users: [],
-        account: testAccount(null, async () => {
+        authenticate: async () => {
           throw new AccountSignInError(reason);
-        }),
+        },
       });
       await signInWith("carlos@ejemplo.com", "mala");
       expect((await screen.findByRole("alert")).textContent).toBe(message);
@@ -138,26 +163,80 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
   );
 
   it("[D] Las cuentas ya guardadas siguen ahí después de autorizar el dispositivo", async () => {
-    const storage = createMemoryStorage([
-      saveOrder(emptyState(), meta("guardar", luis), {
-        orderId: "o1",
-        header: mesa(3),
-        lines: linesOf([americano]),
-      }),
-    ]);
-    await renderApp(<App />, {
-      users: [],
-      storage,
-      account: testAccount(null),
+    const barra: Actor = { userId: "u-barra", name: "Barra", role: "barra" };
+    const today = (commandId: string) => ({
+      ...meta(commandId, barra),
+      at: localIso(),
     });
+    const saved = saveOrder(emptyState(), today("guardar"), {
+      orderId: "o1",
+      header: mesa(3),
+      lines: linesOf([americano]),
+    });
+    const quick = saveOrder(replay([saved]), today("rapida"), {
+      orderId: "o2",
+      header: mesa(4),
+      lines: linesOf([americano, 2]),
+    });
+    const sold = closeSale(
+      replay([saved, quick]),
+      today("cobrar"),
+      {
+        orderId: "o2",
+        tipCents: 0,
+        payment: { method: "cash", receivedCents: 100000 },
+      },
+      1600,
+    );
+    const storage = createMemoryStorage([saved, quick, sold]);
+    await renderApp(<App />, { users: [], storage });
     await signInWith("carlos@ejemplo.com", "secreta");
-    await screen.findByRole("heading", { name: "Crea tu PIN de Admin" });
-    await typePin("7391");
-    await screen.findByRole("heading", { name: "Repite tu PIN" });
-    await typePin("7391");
+    await chooseTwice("Crea tu PIN de Admin", "7391");
     await screen.findByRole("heading", { name: "Venta" });
     goTo("#/cuentas");
     expect(screen.getByText(/A-0001/)).toBeDefined();
+    goTo("#/ventas");
+    const sale = screen.getByRole("listitem", { name: "Venta A-0002" });
+    expect(sale.textContent).toContain("Barra");
+    expect(sale.textContent).toContain(
+      formatMXN(orderTotals(linesOf([americano, 2]), 1600).totalCents),
+    );
+  });
+
+  it("[D] Sólo quien inicia sesión define el primer PIN", async () => {
+    const storage = createMemoryStorage();
+    const abandoned = await renderApp(<App />, { users: [], storage });
+    await signInWith("carlos@ejemplo.com", "secreta");
+    await screen.findByRole("heading", { name: "Crea tu PIN de Admin" });
+    abandoned.unmount();
+    await renderApp(<App />, { users: [], storage });
+    expect(
+      screen.getByRole("heading", { name: "Iniciar sesión" }),
+    ).toBeDefined();
+    expect(screen.queryByText("Crea tu PIN de Admin")).toBeNull();
+  });
+
+  it("[D] Una respuesta tardía de otra cuenta no cambia la del dispositivo", async () => {
+    const other = { accountId: "otro-negocio", email: "otra@ejemplo.com" };
+    let answerLate!: (account: Account) => void;
+    const authenticate = vi
+      .fn(async (): Promise<Account> => carlos)
+      .mockImplementationOnce(
+        () => new Promise<Account>((resolve) => (answerLate = resolve)),
+      );
+    const { store } = await renderApp(<App />, { users: [], authenticate });
+    await signInWith("otra@ejemplo.com", "secreta");
+    await act(() => store.commit(usersBatch(CAFE_USERS)));
+    await act(async () => answerLate(other));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Olvidé mi PIN de Admin" }),
+    );
+    await signInWith("carlos@ejemplo.com", "secreta");
+    expect(
+      await screen.findByRole("heading", {
+        name: "Crea tu PIN nuevo de Admin",
+      }),
+    ).toBeDefined();
   });
 });
 
@@ -167,7 +246,7 @@ describe("EVL-118 [D] PIN de Admin olvidado", () => {
   ) {
     const app = await renderApp(<App />, {
       users: CAFE_USERS,
-      account: testAccount(carlos, authenticate),
+      authenticate,
     });
     await userEvent.click(
       screen.getByRole("button", { name: "Olvidé mi PIN de Admin" }),
@@ -175,17 +254,10 @@ describe("EVL-118 [D] PIN de Admin olvidado", () => {
     return app;
   }
 
-  async function chooseTwice(pin: string) {
-    await screen.findByRole("heading", { name: "Crea tu PIN nuevo de Admin" });
-    await typePin(pin);
-    await screen.findByRole("heading", { name: "Repite tu PIN" });
-    await typePin(pin);
-  }
-
   it("[D] El Admin que olvidó su PIN lo cambia con la cuenta del negocio", async () => {
     await forgetPin();
     await signInWith("carlos@ejemplo.com", "secreta");
-    await chooseTwice("8264");
+    await chooseTwice(NEW_PIN, "8264");
     expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Usuarios" })).toBeDefined();
 
@@ -235,9 +307,23 @@ describe("EVL-118 [D] PIN de Admin olvidado", () => {
   it("[D] El PIN nuevo no puede ser el de otra persona", async () => {
     await forgetPin();
     await signInWith("carlos@ejemplo.com", "secreta");
-    await chooseTwice("2222");
-    expect(await screen.findByText("Ese PIN ya está en uso.")).toBeDefined();
-    await chooseTwice("8264");
+    await chooseTwice(NEW_PIN, "2222");
+    expect(
+      await within(screen.getByRole("main")).findByText(
+        "Ese PIN ya está en uso.",
+      ),
+    ).toBeDefined();
+    await chooseTwice(NEW_PIN, "8264");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+  });
+
+  it("[D] El Admin puede arrepentirse antes de elegir su PIN nuevo", async () => {
+    await forgetPin();
+    await signInWith("carlos@ejemplo.com", "secreta");
+    await screen.findByRole("heading", { name: NEW_PIN });
+    await typePin("82");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await typePin("1111");
     expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
   });
 });

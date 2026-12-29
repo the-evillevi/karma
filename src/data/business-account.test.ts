@@ -137,6 +137,7 @@ describe("EVL-118 [D] Inicio de sesión con Supabase", () => {
     expect(
       await supabaseAuthenticate(config)("carlos@ejemplo.com", "secreta"),
     ).toEqual(carlos);
+    expect({ ...window.localStorage }).toEqual({});
     const [url, init] = fetched.mock.calls[0];
     expect(String(url)).toBe(
       "https://karma.supabase.test/auth/v1/token?grant_type=password",

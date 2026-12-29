@@ -1,12 +1,14 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import { pinDigest } from "../data/pin.ts";
 import { createMemoryStorage } from "../data/pos-store.ts";
 import { closeSale } from "../domain/checkout.ts";
 import { saveOrder } from "../domain/commands.ts";
 import type { Actor, CommandBatch, PosState } from "../domain/journal.ts";
 import { applyBatch, emptyState } from "../domain/journal.ts";
 import { americano, linesOf, meta, mostrador } from "../domain/testing.ts";
+import type { UserChanges } from "../domain/users.ts";
 import { App } from "./App.tsx";
 import { localIso } from "./clock.ts";
 import { renderApp, typePin } from "./testing.tsx";
@@ -33,6 +35,14 @@ async function pickRole(role: string) {
     role,
   );
 }
+
+const barraChange = (
+  commandId: string,
+  changes: UserChanges,
+): CommandBatch => ({
+  ...meta(commandId, { userId: "u-admin", name: "Admin", role: "admin" }),
+  events: [{ type: "user-updated", userId: "u-barra", changes }],
+});
 
 async function createSofi() {
   await click("Nuevo usuario");
@@ -217,18 +227,60 @@ describe("EVL-118 [C] Panel de usuarios", () => {
 
   it("[C] Una sesión abierta termina al desactivar a esa persona", async () => {
     const { store } = await renderApp(<App />, { as: "barra" });
-    await act(() =>
-      store.commit({
-        ...meta("baja", { userId: "u-admin", name: "Admin", role: "admin" }),
-        events: [
-          {
-            type: "user-updated",
-            userId: "u-barra",
-            changes: { active: false },
-          },
-        ],
-      }),
-    );
+    const setActive = (commandId: string, active: boolean) =>
+      store.commit(barraChange(commandId, { active }));
+    await act(() => setActive("baja", false));
     expect(screen.getByText("Captura tu PIN para entrar")).toBeDefined();
+    await act(() => setActive("alta", true));
+    expect(screen.getByText("Captura tu PIN para entrar")).toBeDefined();
+    await act(async () => {
+      await setActive("baja-2", false);
+      await setActive("alta-2", true);
+    });
+    await typePin("2222");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+    await act(async () => {
+      await setActive("baja-3", false);
+      await setActive("alta-3", true);
+    });
+    expect(screen.getByText("Captura tu PIN para entrar")).toBeDefined();
+  });
+
+  it("[C] Una pestaña atrasada no acepta el PIN anterior", async () => {
+    const backing = createMemoryStorage();
+    await renderApp(<App />, {
+      storage: { ...backing, subscribe: () => () => {} },
+    });
+    await backing.append(
+      barraChange("pin", { pinDigest: await pinDigest("4444") }),
+    );
+    await typePin("2222");
+    expect(
+      await within(screen.getByRole("main")).findByText("PIN incorrecto"),
+    ).toBeDefined();
+    await typePin("4444");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+  });
+
+  it("the keypad stays usable when the journal cannot be read", async () => {
+    const backing = createMemoryStorage();
+    let broken = false;
+    await renderApp(<App />, {
+      storage: {
+        ...backing,
+        count: async () => {
+          if (broken) throw new Error("closed");
+          return backing.count();
+        },
+      },
+    });
+    broken = true;
+    await typePin("2222");
+    expect((await screen.findByRole("alert")).textContent).not.toContain(
+      "PIN incorrecto",
+    );
+    broken = false;
+    await typePin("2222");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
   });
 });

@@ -82,6 +82,7 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "invalid-user-name": "Escribe el nombre del usuario.",
   "invalid-pin": "El PIN debe tener 4 dígitos.",
   "duplicate-pin": "Ese PIN ya está en uso.",
+  "duplicate-user": "Ese usuario ya existe.",
   "unknown-user": "No se encontró el usuario.",
   "last-admin": "Debe quedar al menos un Admin activo.",
   "admin-registered": "Este dispositivo ya tiene un Admin. Entra con tu PIN.",
