@@ -31,6 +31,10 @@ export function hasActiveAdmin(users: readonly User[]): boolean {
   return users.some((user) => user.active && user.role === "admin");
 }
 
+export function isKnownUser(users: readonly User[], userId: string): boolean {
+  return users.some((user) => user.userId === userId);
+}
+
 function requireManager(meta: CommandMeta): void {
   if (!can(meta.actor.role, "manage-users")) {
     throw new CommandRejectedError("not-allowed", "manage-users");
@@ -95,6 +99,9 @@ export function createUser(
   input: NewUserInput,
 ): CommandBatch {
   requireManager(meta);
+  if (isKnownUser(state.users, input.userId)) {
+    throw new CommandRejectedError("duplicate-user");
+  }
   const name = userName(input.name);
   requireFreePin(state.users, input.pinDigest);
   return userCreated(meta, {
@@ -113,7 +120,7 @@ export function updateUser(
 ): CommandBatch {
   requireManager(meta);
   const { userId, name, role, pinDigest, active } = input;
-  if (!state.users.some((user) => user.userId === userId)) {
+  if (!isKnownUser(state.users, userId)) {
     throw new CommandRejectedError("unknown-user");
   }
   if (pinDigest !== undefined) {

@@ -105,13 +105,13 @@ export class PosStore {
     await this.run(() => batch);
   }
 
+  refresh(): Promise<PosState> {
+    return this.storage.exclusive(() => this.catchUp());
+  }
+
   run(decide: (state: PosState) => CommandBatch): Promise<PosState> {
     return this.storage.exclusive(async () => {
-      await this.recovery;
-      if (this.problem) throw new StoreOutOfSyncError();
-      await this.applyUnheardBatches();
-      await this.recovery;
-      if (this.problem) throw new StoreOutOfSyncError();
+      await this.catchUp();
       const snapshot = structuredClone(decide(this.state));
       const before = this.state;
       const candidate = applyBatch(before, snapshot);
@@ -140,6 +140,15 @@ export class PosStore {
 
   close(): void {
     this.unsubscribeStorage();
+  }
+
+  private async catchUp(): Promise<PosState> {
+    await this.recovery;
+    if (this.problem) throw new StoreOutOfSyncError();
+    await this.applyUnheardBatches();
+    await this.recovery;
+    if (this.problem) throw new StoreOutOfSyncError();
+    return this.state;
   }
 
   private async applyUnheardBatches(): Promise<void> {

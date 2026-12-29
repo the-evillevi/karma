@@ -7,7 +7,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import type { Account, BusinessAccount } from "../data/business-account.ts";
+import { AccountSignInError } from "../data/business-account.ts";
+import type { Account, Authenticate } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
 import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
@@ -21,18 +22,23 @@ import type {
   PosState,
 } from "../domain/journal.ts";
 import { menuFor } from "../domain/menu.ts";
-import { activeUser, registerAdmin, resetAdminPin } from "../domain/users.ts";
+import {
+  activeUser,
+  isKnownUser,
+  registerAdmin,
+  resetAdminPin,
+} from "../domain/users.ts";
 import { catalog } from "./catalog.ts";
 import { localIso } from "./clock.ts";
 import { newId } from "./ids.ts";
 
 type AppContextValue = {
   store: PosStore;
-  account: BusinessAccount;
+  authenticate: Authenticate;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
-  createAdmin: (pin: string) => Promise<void>;
+  createAdmin: (confirmed: Account, pin: string) => Promise<void>;
   resetPin: (confirmed: Account, pin: string) => Promise<void>;
   signOut: () => void;
 };
@@ -70,20 +76,29 @@ function commandMeta({ userId, name, role }: Actor): CommandMeta {
 
 type AppProviderProps = {
   store: PosStore;
-  account: BusinessAccount;
+  authenticate: Authenticate;
   initialUserId?: string;
   children: ReactNode;
 };
 
 export function AppProvider({
   store,
-  account,
+  authenticate,
   initialUserId,
   children,
 }: AppProviderProps) {
   const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
+  const endSessionWithUser = useCallback(
+    (onChange: () => void) =>
+      store.subscribe(() => {
+        const state = store.getState();
+        setUserId((id) => activeUser(state, id)?.userId ?? null);
+        onChange();
+      }),
+    [store],
+  );
   const user = useSyncExternalStore(
-    (onChange) => store.subscribe(onChange),
+    endSessionWithUser,
     () => activeUser(store.getState(), userId) ?? null,
   );
   const problem = useSyncExternalStore(
@@ -93,18 +108,17 @@ export function AppProvider({
   const signIn = useCallback(
     async (pin: string) => {
       const digest = await pinDigest(pin);
-      const found = findUserByPinDigest(store.getState().users, digest);
+      const { users } = await store.refresh();
+      const found = findUserByPinDigest(users, digest);
       setUserId(found?.userId ?? null);
       return found !== null;
     },
     [store],
   );
   const createAdmin = useCallback(
-    async (pin: string) => {
-      const signedIn = account.current();
-      if (!signedIn) throw new Error("The device is not authorized");
+    async ({ accountId }: Account, pin: string) => {
       const meta = commandMeta({
-        userId: signedIn.accountId,
+        userId: accountId,
         name: ROLE_LABELS.admin,
         role: "admin",
       });
@@ -112,9 +126,9 @@ export function AppProvider({
       await store.run((state) =>
         registerAdmin(state, meta, { pinDigest: digest }),
       );
-      setUserId(signedIn.accountId);
+      setUserId(accountId);
     },
-    [account, store],
+    [store],
   );
   const resetPin = useCallback(
     async ({ accountId }: Account, pin: string) => {
@@ -136,7 +150,7 @@ export function AppProvider({
   const value = useMemo(
     () => ({
       store,
-      account,
+      authenticate,
       user,
       problem,
       signIn,
@@ -144,7 +158,16 @@ export function AppProvider({
       resetPin,
       signOut,
     }),
-    [store, account, user, problem, signIn, createAdmin, resetPin, signOut],
+    [
+      store,
+      authenticate,
+      user,
+      problem,
+      signIn,
+      createAdmin,
+      resetPin,
+      signOut,
+    ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -168,20 +191,18 @@ export function useSession() {
 }
 
 export function useBusinessAccount() {
-  const { account } = useApp();
-  const signedIn = useSyncExternalStore(
-    (onChange) => account.subscribe(onChange),
-    () => account.current(),
+  const { store, authenticate } = useApp();
+  const confirmOwner = useCallback(
+    async (email: string, password: string) => {
+      const confirmed = await authenticate(email, password);
+      if (!isKnownUser(store.getState().users, confirmed.accountId)) {
+        throw new AccountSignInError("other-account");
+      }
+      return confirmed;
+    },
+    [authenticate, store],
   );
-  const authorize = useCallback(
-    (email: string, password: string) => account.signIn(email, password),
-    [account],
-  );
-  const confirm = useCallback(
-    (email: string, password: string) => account.confirm(email, password),
-    [account],
-  );
-  return { signedIn, authorize, confirm };
+  return { authenticate, confirmOwner };
 }
 
 export function useStoreProblem(): Error | null {

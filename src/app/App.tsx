@@ -3,15 +3,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "../domain/access.ts";
 import { hasActiveAdmin } from "../domain/users.ts";
-import {
-  useBusinessAccount,
-  usePosState,
-  useSession,
-  useStoreProblem,
-} from "./context.tsx";
+import { usePosState, useSession, useStoreProblem } from "./context.tsx";
 import { hrefFor, mayOpen, routesFor, useRoute } from "./router.ts";
 import { Accounts } from "./screens/Accounts.tsx";
-import { AdminPin } from "./screens/AdminPin.tsx";
 import { BusinessSignIn } from "./screens/BusinessSignIn.tsx";
 import { Login } from "./screens/Login.tsx";
 import { Kitchen } from "./screens/Kitchen.tsx";
@@ -23,7 +17,6 @@ import { Users } from "./screens/Users.tsx";
 export function App() {
   const route = useRoute();
   const { user, signOut } = useSession();
-  const { signedIn } = useBusinessAccount();
   const { users } = usePosState();
   const problem = useStoreProblem();
 
@@ -42,8 +35,7 @@ export function App() {
     );
   }
 
-  if (!signedIn) return <BusinessSignIn />;
-  if (!hasActiveAdmin(users)) return <AdminPin />;
+  if (!hasActiveAdmin(users)) return <BusinessSignIn />;
   if (!user) return <Login />;
 
   const shown = mayOpen(user.role, route) ? route : "/";

@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import type { AuthError, SupabaseClient } from "@supabase/supabase-js";
 import { AccountSignInError } from "./business-account.ts";
 import type { Authenticate, SignInFailure } from "./business-account.ts";
@@ -24,9 +25,12 @@ export function supabaseAuthenticate({
     if (!url || !publishableKey) {
       throw new AccountSignInError("not-configured");
     }
-    const { createClient } = await import("@supabase/supabase-js");
     client ??= createClient(url, publishableKey, {
-      auth: { detectSessionInUrl: false },
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
     });
     const { data, error } = await client.auth.signInWithPassword({
       email,

@@ -27,7 +27,9 @@ test.describe("dispositivo nuevo", () => {
     await typePin(page, "7391");
     await expect(page.getByText("Repite tu PIN")).toBeVisible();
     await typePin(page, "7392");
-    await expect(page.getByText("Los PIN no coinciden")).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText("Los PIN no coinciden"),
+    ).toBeVisible();
     await typePin(page, "7391");
     await expect(page.getByText("Repite tu PIN")).toBeVisible();
     await typePin(page, "7391");

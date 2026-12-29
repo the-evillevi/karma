@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { App } from "./App.tsx";
-import { businessAccount, openBrowserStore } from "./boot.ts";
+import { businessSignIn, openBrowserStore } from "./boot.ts";
 import { AppProvider } from "./context.tsx";
 import { ToastProvider } from "./toast.tsx";
 
@@ -31,7 +31,7 @@ openBrowserStore().then(
   (store) =>
     root.render(
       <StrictMode>
-        <AppProvider store={store} account={businessAccount()}>
+        <AppProvider store={store} authenticate={businessSignIn()}>
           <ToastProvider>
             <App />
           </ToastProvider>

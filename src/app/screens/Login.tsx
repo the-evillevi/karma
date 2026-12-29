@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PIN_LENGTH, PinPad } from "../PinPad.tsx";
 import { useSession } from "../context.tsx";
+import { errorMessage } from "../errors.ts";
 import { useToast } from "../toast.tsx";
 import { ForgottenPin } from "./ForgottenPin.tsx";
 
@@ -11,30 +12,40 @@ export function Login() {
   const { signIn } = useSession();
   const toast = useToast();
   const [pin, setPin] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState("");
   const [checking, setChecking] = useState(false);
   const [forgotten, setForgotten] = useState(false);
+
+  function clearProblem() {
+    if (problem === "") return;
+    toast.clearError();
+    setProblem("");
+  }
+
+  function reject(reason: string) {
+    setPin("");
+    setProblem(reason);
+    toast.error(reason);
+  }
 
   async function press(digit: string) {
     if (checking || pin.length >= PIN_LENGTH) return;
     const next = pin + digit;
-    if (failed) toast.clearError();
-    setFailed(false);
+    clearProblem();
     setPin(next);
     if (next.length < PIN_LENGTH) return;
     setChecking(true);
-    const accepted = await signIn(next);
-    setChecking(false);
-    if (!accepted) {
-      setFailed(true);
-      setPin("");
-      toast.error(WRONG_PIN);
+    try {
+      if (!(await signIn(next))) reject(WRONG_PIN);
+    } catch (error) {
+      reject(errorMessage(error));
+    } finally {
+      setChecking(false);
     }
   }
 
   function openForgotten() {
-    if (failed) toast.clearError();
-    setFailed(false);
+    clearProblem();
     setPin("");
     setForgotten(true);
   }
@@ -44,12 +55,12 @@ export function Login() {
   return (
     <PinPad
       title="Captura tu PIN para entrar"
-      problem={failed ? WRONG_PIN : ""}
+      problem={problem}
       pin={pin}
       disabled={checking}
       onDigit={press}
       onDelete={() => {
-        setFailed(false);
+        setProblem("");
         setPin(pin.slice(0, -1));
       }}
     >

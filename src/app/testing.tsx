@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { ACCOUNT_KEY, BusinessAccount } from "../data/business-account.ts";
 import type { Account, Authenticate } from "../data/business-account.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
@@ -93,18 +92,10 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const storage = options.storage ?? createMemoryStorage();
   await storeUsers(storage, options.users ?? PILOT_USERS);
   const store = await PosStore.open(storage);
-  if (store.getState().users.length > 0) {
-    window.localStorage.setItem(ACCOUNT_KEY, JSON.stringify(carlos));
-  }
   const view = render(
     <AppProvider
       store={store}
-      account={
-        new BusinessAccount(
-          window.localStorage,
-          options.authenticate ?? (async () => carlos),
-        )
-      }
+      authenticate={options.authenticate ?? (async () => carlos)}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

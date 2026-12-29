@@ -29,7 +29,10 @@ export function PinPad({
 }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-background p-6 text-foreground">
-      <div className="flex flex-col items-center gap-2 text-center">
+      <div
+        aria-live="polite"
+        className="flex flex-col items-center gap-2 text-center"
+      >
         <p className="font-display text-5xl leading-none">Karma</p>
         <h1 className="text-sm text-muted-foreground">{title}</h1>
         {detail && (
