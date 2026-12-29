@@ -1,4 +1,6 @@
+import { can } from "./access.ts";
 import type { Role, User } from "./access.ts";
+import { CommandRejectedError } from "./commands.ts";
 import type { CommandBatch, CommandMeta, PosState } from "./journal.ts";
 
 export type NewUserInput = {
@@ -15,18 +17,44 @@ export type UserChanges = Partial<
 export type UserEdit = { userId: string } & UserChanges;
 
 export function isPin(value: string): boolean {
-  throw new Error(`not implemented: ${value.length}`);
+  return /^[0-9]{4}$/.test(value);
 }
 
 export function activeUser(
   state: PosState,
   userId: string | null,
 ): User | undefined {
-  throw new Error(`not implemented: ${state.users.length} ${userId}`);
+  return state.users.find((user) => user.userId === userId && user.active);
 }
 
 export function hasActiveAdmin(users: readonly User[]): boolean {
-  throw new Error(`not implemented: ${users.length}`);
+  return users.some((user) => user.active && user.role === "admin");
+}
+
+function requireManager(meta: CommandMeta): void {
+  if (!can(meta.actor.role, "manage-users")) {
+    throw new CommandRejectedError("not-allowed", "manage-users");
+  }
+}
+
+function userName(value: string): string {
+  const name = value.trim();
+  if (name === "") throw new CommandRejectedError("invalid-user-name");
+  return name;
+}
+
+function requireFreePin(others: readonly User[], pinDigest: string): void {
+  if (others.some((user) => user.pinDigest === pinDigest)) {
+    throw new CommandRejectedError("duplicate-pin");
+  }
+}
+
+function userCreated(meta: CommandMeta, user: User): CommandBatch {
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [{ type: "user-created", user }],
+  };
 }
 
 export function registerAdmin(
@@ -34,7 +62,18 @@ export function registerAdmin(
   meta: CommandMeta,
   input: { pinDigest: string },
 ): CommandBatch {
-  throw new Error(`not implemented: ${state} ${meta} ${input}`);
+  requireManager(meta);
+  if (hasActiveAdmin(state.users)) {
+    throw new CommandRejectedError("admin-registered");
+  }
+  requireFreePin(state.users, input.pinDigest);
+  return userCreated(meta, {
+    userId: meta.actor.userId,
+    name: userName(meta.actor.name),
+    role: "admin",
+    pinDigest: input.pinDigest,
+    active: true,
+  });
 }
 
 export function createUser(
@@ -42,7 +81,16 @@ export function createUser(
   meta: CommandMeta,
   input: NewUserInput,
 ): CommandBatch {
-  throw new Error(`not implemented: ${state} ${meta} ${input}`);
+  requireManager(meta);
+  const name = userName(input.name);
+  requireFreePin(state.users, input.pinDigest);
+  return userCreated(meta, {
+    userId: input.userId,
+    name,
+    role: input.role,
+    pinDigest: input.pinDigest,
+    active: true,
+  });
 }
 
 export function updateUser(
@@ -50,5 +98,45 @@ export function updateUser(
   meta: CommandMeta,
   input: UserEdit,
 ): CommandBatch {
-  throw new Error(`not implemented: ${state} ${meta} ${input}`);
+  requireManager(meta);
+  const { userId, name, role, pinDigest, active } = input;
+  if (!state.users.some((user) => user.userId === userId)) {
+    throw new CommandRejectedError("unknown-user");
+  }
+  if (pinDigest !== undefined) {
+    requireFreePin(
+      state.users.filter((user) => user.userId !== userId),
+      pinDigest,
+    );
+  }
+  const changes: UserChanges = {
+    ...(name !== undefined ? { name: userName(name) } : {}),
+    ...(role !== undefined ? { role } : {}),
+    ...(pinDigest !== undefined ? { pinDigest } : {}),
+    ...(active !== undefined ? { active } : {}),
+  };
+  if (!hasActiveAdmin(withUserChanges(state.users, userId, changes))) {
+    throw new CommandRejectedError("last-admin");
+  }
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [{ type: "user-updated", userId, changes }],
+  };
+}
+
+export function withUser(users: readonly User[], user: User): User[] {
+  return users.some((existing) => existing.userId === user.userId)
+    ? withUserChanges(users, user.userId, user)
+    : [...users, user];
+}
+
+export function withUserChanges(
+  users: readonly User[],
+  userId: string,
+  changes: UserChanges,
+): User[] {
+  return users.map((user) =>
+    user.userId === userId ? { ...user, ...changes } : user,
+  );
 }

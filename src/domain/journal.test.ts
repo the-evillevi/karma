@@ -91,6 +91,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
       tableCount: DEFAULT_TABLE_COUNT,
       lastFolioNumber: 0,
       menu: emptyMenu(),
+      users: [],
       applied: {},
     });
     expect(DEFAULT_TABLE_COUNT).toBe(8);

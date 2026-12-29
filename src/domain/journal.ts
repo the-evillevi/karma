@@ -17,6 +17,7 @@ import { changeQuantity } from "./order.ts";
 import type { OrderLine, OrderTotals } from "./order.ts";
 import type { PaymentMethod, Settlement } from "./payment.ts";
 import type { UserChanges } from "./users.ts";
+import { withUser, withUserChanges } from "./users.ts";
 
 export type Actor = { userId: string; name: string; role: Role };
 
@@ -610,8 +611,11 @@ function applyEvents(
         };
         break;
       case "user-created":
+        next.users = withUser(next.users, event.user);
+        break;
       case "user-updated":
-        throw new Error("not implemented");
+        next.users = withUserChanges(next.users, event.userId, event.changes);
+        break;
       default: {
         const unhandled: never = event;
         throw new Error(`Unknown event: ${JSON.stringify(unhandled)}`);
