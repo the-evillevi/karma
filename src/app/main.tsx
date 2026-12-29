@@ -2,10 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { App } from "./App.tsx";
-import { openBrowserStore } from "./boot.ts";
+import { businessSignIn, openBrowserStore } from "./boot.ts";
 import { AppProvider } from "./context.tsx";
 import { ToastProvider } from "./toast.tsx";
-import { PILOT_USERS } from "./users.ts";
 
 const container = document.getElementById("root");
 if (!container) throw new Error("Missing #root element");
@@ -32,7 +31,7 @@ openBrowserStore().then(
   (store) =>
     root.render(
       <StrictMode>
-        <AppProvider store={store} users={PILOT_USERS}>
+        <AppProvider store={store} authenticate={businessSignIn()}>
           <ToastProvider>
             <App />
           </ToastProvider>

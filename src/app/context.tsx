@@ -7,11 +7,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
+import { AccountSignInError } from "../data/business-account.ts";
+import type { Account, Authenticate } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
-import { findUserByPinDigest } from "../domain/access.ts";
+import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
 import type { User } from "../domain/access.ts";
 import type { Catalog } from "../domain/catalog.ts";
+import { CommandRejectedError } from "../domain/commands.ts";
 import type {
   Actor,
   CommandBatch,
@@ -19,16 +22,24 @@ import type {
   PosState,
 } from "../domain/journal.ts";
 import { menuFor } from "../domain/menu.ts";
+import {
+  activeUser,
+  isKnownUser,
+  registerAdmin,
+  resetAdminPin,
+} from "../domain/users.ts";
 import { catalog } from "./catalog.ts";
 import { localIso } from "./clock.ts";
 import { newId } from "./ids.ts";
 
 type AppContextValue = {
   store: PosStore;
-  users: readonly User[];
+  authenticate: Authenticate;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
+  createAdmin: (confirmed: Account, pin: string) => Promise<void>;
+  resetPin: (confirmed: Account, pin: string) => Promise<void>;
   signOut: () => void;
 };
 
@@ -54,36 +65,109 @@ export function deviceId(): string {
   }
 }
 
+function commandMeta({ userId, name, role }: Actor): CommandMeta {
+  return {
+    commandId: newId(),
+    at: localIso(),
+    actor: { userId, name, role },
+    deviceId: deviceId(),
+  };
+}
+
 type AppProviderProps = {
   store: PosStore;
-  users: readonly User[];
-  initialUser?: User;
+  authenticate: Authenticate;
+  initialUserId?: string;
   children: ReactNode;
 };
 
 export function AppProvider({
   store,
-  users,
-  initialUser,
+  authenticate,
+  initialUserId,
   children,
 }: AppProviderProps) {
-  const [user, setUser] = useState<User | null>(initialUser ?? null);
+  const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
+  const endSessionWithUser = useCallback(
+    (onChange: () => void) =>
+      store.subscribe(() => {
+        const state = store.getState();
+        setUserId((id) => activeUser(state, id)?.userId ?? null);
+        onChange();
+      }),
+    [store],
+  );
+  const user = useSyncExternalStore(
+    endSessionWithUser,
+    () => activeUser(store.getState(), userId) ?? null,
+  );
   const problem = useSyncExternalStore(
     (onChange) => store.subscribe(onChange),
     () => store.getProblem(),
   );
   const signIn = useCallback(
     async (pin: string) => {
-      const found = findUserByPinDigest(users, await pinDigest(pin));
-      setUser(found);
+      const digest = await pinDigest(pin);
+      const { users } = await store.refresh();
+      const found = findUserByPinDigest(users, digest);
+      setUserId(found?.userId ?? null);
       return found !== null;
     },
-    [users],
+    [store],
   );
-  const signOut = useCallback(() => setUser(null), []);
+  const createAdmin = useCallback(
+    async ({ accountId }: Account, pin: string) => {
+      const meta = commandMeta({
+        userId: accountId,
+        name: ROLE_LABELS.admin,
+        role: "admin",
+      });
+      const digest = await pinDigest(pin);
+      await store.run((state) =>
+        registerAdmin(state, meta, { pinDigest: digest }),
+      );
+      setUserId(accountId);
+    },
+    [store],
+  );
+  const resetPin = useCallback(
+    async ({ accountId }: Account, pin: string) => {
+      const digest = await pinDigest(pin);
+      await store.run((state) => {
+        const owner = state.users.find((known) => known.userId === accountId);
+        const meta = commandMeta({
+          userId: accountId,
+          name: owner?.name ?? ROLE_LABELS.admin,
+          role: "admin",
+        });
+        return resetAdminPin(state, meta, { pinDigest: digest });
+      });
+      setUserId(accountId);
+    },
+    [store],
+  );
+  const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
-    () => ({ store, users, user, problem, signIn, signOut }),
-    [store, users, user, problem, signIn, signOut],
+    () => ({
+      store,
+      authenticate,
+      user,
+      problem,
+      signIn,
+      createAdmin,
+      resetPin,
+      signOut,
+    }),
+    [
+      store,
+      authenticate,
+      user,
+      problem,
+      signIn,
+      createAdmin,
+      resetPin,
+      signOut,
+    ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -102,8 +186,23 @@ export function useMenu(): Catalog {
 }
 
 export function useSession() {
-  const { user, signIn, signOut } = useApp();
-  return { user, signIn, signOut };
+  const { user, signIn, createAdmin, resetPin, signOut } = useApp();
+  return { user, signIn, createAdmin, resetPin, signOut };
+}
+
+export function useBusinessAccount() {
+  const { store, authenticate } = useApp();
+  const confirmOwner = useCallback(
+    async (email: string, password: string) => {
+      const confirmed = await authenticate(email, password);
+      if (!isKnownUser(store.getState().users, confirmed.accountId)) {
+        throw new AccountSignInError("other-account");
+      }
+      return confirmed;
+    },
+    [authenticate, store],
+  );
+  return { authenticate, confirmOwner };
 }
 
 export function useStoreProblem(): Error | null {
@@ -118,19 +217,18 @@ export function useActor(): Actor {
 
 export function useCommand() {
   const { store, user } = useApp();
+  const userId = user?.userId ?? null;
   return useCallback(
     async (
       decide: (state: PosState, meta: CommandMeta) => CommandBatch,
     ): Promise<PosState> => {
-      if (!user) throw new Error("No user is signed in");
-      const meta: CommandMeta = {
-        commandId: newId(),
-        at: localIso(),
-        actor: { userId: user.userId, name: user.name, role: user.role },
-        deviceId: deviceId(),
-      };
-      return store.run((state) => decide(state, meta));
+      if (!userId) throw new Error("No user is signed in");
+      return store.run((state) => {
+        const current = activeUser(state, userId);
+        if (!current) throw new CommandRejectedError("not-allowed");
+        return decide(state, commandMeta(current));
+      });
     },
-    [store, user],
+    [store, userId],
   );
 }

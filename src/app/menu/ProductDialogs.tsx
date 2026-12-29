@@ -49,11 +49,11 @@ export function useGuardedSave(onSaved: (after: PosState) => void) {
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function save(command: Command, success: string) {
+  async function save(command: Command | Promise<Command>, success: string) {
     if (busy) return;
     setBusy(true);
     try {
-      onSaved(await run(command));
+      onSaved(await run(await command));
       toast.success(success);
     } catch (error) {
       setFailure(errorMessage(error));

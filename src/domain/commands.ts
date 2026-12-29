@@ -56,7 +56,14 @@ export type CommandRejection =
   | "invalid-group-name"
   | "duplicate-group"
   | "invalid-group-limits"
-  | "repeated-group";
+  | "repeated-group"
+  | "invalid-user-name"
+  | "invalid-pin"
+  | "duplicate-pin"
+  | "duplicate-user"
+  | "unknown-user"
+  | "last-admin"
+  | "admin-registered";
 
 export class CommandRejectedError extends Error {
   readonly reason: CommandRejection;

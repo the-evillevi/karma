@@ -1,3 +1,5 @@
+import { AccountSignInError } from "../data/business-account.ts";
+import type { SignInFailure } from "../data/business-account.ts";
 import { StorageWriteError } from "../data/pos-store.ts";
 import { CommandRejectedError } from "../domain/commands.ts";
 import { CUSTOMER_FIELD_LABELS } from "../domain/order-header.ts";
@@ -77,6 +79,13 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "duplicate-group": "Ya existe un grupo con ese nombre.",
   "invalid-group-limits": "Revisa el mínimo y el máximo del grupo.",
   "repeated-group": "Un grupo solo se puede asignar una vez.",
+  "invalid-user-name": "Escribe el nombre del usuario.",
+  "invalid-pin": "El PIN debe tener 4 dígitos.",
+  "duplicate-pin": "Ese PIN ya está en uso.",
+  "duplicate-user": "Ese usuario ya existe.",
+  "unknown-user": "No se encontró el usuario.",
+  "last-admin": "Debe quedar al menos un Admin activo.",
+  "admin-registered": "Este dispositivo ya tiene un Admin. Entra con tu PIN.",
 };
 
 const DRAFT_CONFLICTS: Record<DraftConflict, string> = {
@@ -91,6 +100,20 @@ const DRAFT_CONFLICTS: Record<DraftConflict, string> = {
 
 export function draftConflictMessage(conflict: DraftConflict): string {
   return DRAFT_CONFLICTS[conflict];
+}
+
+const SIGN_IN_FAILURES: Record<SignInFailure, string> = {
+  "wrong-credentials": "Correo o contraseña incorrectos.",
+  offline: "Sin conexión. Para iniciar sesión necesitas internet.",
+  "not-configured": "Falta conectar Karma con Supabase. Avisa a soporte.",
+  "other-account": "Esa no es la cuenta de este dispositivo.",
+  unavailable: "No se pudo iniciar sesión. Intenta de nuevo en un momento.",
+};
+
+export function signInMessage(error: unknown): string {
+  return SIGN_IN_FAILURES[
+    error instanceof AccountSignInError ? error.reason : "unavailable"
+  ];
 }
 
 export function errorMessage(error: unknown): string {

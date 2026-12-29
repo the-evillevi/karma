@@ -7,12 +7,21 @@ import { VitePWA } from "vite-plugin-pwa";
 // index.html is the app (src/app). The kitchen view is its `#/cocina` route.
 // prototype.html and prototype-comanda.html keep the original prototype
 // runnable as a visual and behavioural reference; it is not extended.
+const missing = ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"].filter(
+  (name) => !process.env[name],
+);
+if (process.env.CF_PAGES && missing.length > 0) {
+  throw new Error(
+    `Nobody could sign in to this build. Set ${missing.join(" and ")} in Cloudflare Pages.`,
+  );
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     // App shell for offline use (EVL-126 [B]): after one online visit the
-    // service worker serves the app, including the bundled catalog and users.
+    // service worker serves the app, including the bundled catalog.
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],

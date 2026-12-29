@@ -5,7 +5,7 @@
 
 ## Pilot scope (17 November 2026)
 
-The pilot implements only the local half of this decision: the RxDB journal of immutable command batches on one device (`src/data/rxdb-storage.ts`). Supabase, the writer lease, authentication beyond a local PIN, and conflict handling are not built yet; they are EVL-126 slices [C]–[E] and EVL-118 [D]. Nothing below about the server is in the running app.
+The pilot implements only the local half of this decision: the RxDB journal of immutable command batches on one device (`src/data/rxdb-storage.ts`). Supabase only signs in the business account when a device is authorized or the Admin PIN is reset (EVL-118 [D]). The writer lease, sending data to the server and conflict handling are not built yet; they are EVL-126 slices [C]–[E].
 
 ## Decision
 

@@ -7,19 +7,22 @@ export const ROUTES = [
   { path: "/cocina", label: "Cocina" },
   { path: "/ventas", label: "Ventas de hoy" },
   { path: "/menu", label: "Menú" },
+  { path: "/usuarios", label: "Usuarios" },
 ] as const;
 
-export function mayOpenMenu(role: string): boolean {
-  return can(role, "edit-menu") || can(role, "set-availability");
+export type RoutePath = (typeof ROUTES)[number]["path"];
+
+export function mayOpen(role: string, path: RoutePath): boolean {
+  if (path === "/usuarios") return can(role, "manage-users");
+  if (path === "/menu") {
+    return can(role, "edit-menu") || can(role, "set-availability");
+  }
+  return true;
 }
 
 export function routesFor(role: string): readonly (typeof ROUTES)[number][] {
-  return mayOpenMenu(role)
-    ? ROUTES
-    : ROUTES.filter((route) => route.path !== "/menu");
+  return ROUTES.filter((route) => mayOpen(role, route.path));
 }
-
-export type RoutePath = (typeof ROUTES)[number]["path"];
 
 function isRoutePath(value: string): value is RoutePath {
   return ROUTES.some((route) => route.path === value);

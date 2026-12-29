@@ -24,6 +24,7 @@ import {
   updateModifierOption,
 } from "./menu.ts";
 import { configureTables } from "./tables.ts";
+import { createUser, registerAdmin, updateUser } from "./users.ts";
 import {
   admin,
   americano,
@@ -70,6 +71,20 @@ const charge =
 
 const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) => configureTables(state, meta("mesas", admin), { count: 12 }),
+  (state) =>
+    registerAdmin(state, meta("alta-admin", admin), { pinDigest: "h-7391" }),
+  (state) =>
+    createUser(state, meta("alta-sofi", admin), {
+      userId: sofi.userId,
+      name: sofi.name,
+      role: sofi.role,
+      pinDigest: "h-4821",
+    }),
+  (state) =>
+    updateUser(state, meta("cambiar-sofi", admin), {
+      userId: sofi.userId,
+      pinDigest: "h-5555",
+    }),
   save("guardar-mesa", "mesa", [[americano, 2], [brownie]]),
   send("enviar-mesa", "mesa", "comanda-mesa"),
   (state) =>
@@ -216,6 +231,8 @@ const EVERY_EVENT: Record<PosEvent["type"], true> = {
   "modifier-option-added": true,
   "modifier-group-created": true,
   "product-groups-set": true,
+  "user-created": true,
+  "user-updated": true,
 };
 
 function frozen<T>(value: T): T {
