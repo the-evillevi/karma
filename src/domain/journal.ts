@@ -1,4 +1,4 @@
-import type { Role } from "./access.ts";
+import type { Role, User } from "./access.ts";
 import type {
   Category,
   ModifierGroup,
@@ -16,6 +16,7 @@ import { emptyMenu } from "./menu.ts";
 import { changeQuantity } from "./order.ts";
 import type { OrderLine, OrderTotals } from "./order.ts";
 import type { PaymentMethod, Settlement } from "./payment.ts";
+import type { UserChanges } from "./users.ts";
 
 export type Actor = { userId: string; name: string; role: Role };
 
@@ -111,7 +112,9 @@ export type PosEvent =
     }
   | { type: "modifier-option-added"; groupId: string; option: ModifierOption }
   | { type: "modifier-group-created"; group: ModifierGroup }
-  | { type: "product-groups-set"; productId: string; groupIds: string[] };
+  | { type: "product-groups-set"; productId: string; groupIds: string[] }
+  | { type: "user-created"; user: User }
+  | { type: "user-updated"; userId: string; changes: UserChanges };
 
 export type CommandBatch = CommandMeta & { events: PosEvent[] };
 
@@ -178,6 +181,7 @@ export type PosState = {
   tableCount: number;
   lastFolioNumber: number;
   menu: MenuState;
+  users: User[];
   applied: Record<string, string>;
 };
 
@@ -200,6 +204,7 @@ export function emptyState(): PosState {
     tableCount: DEFAULT_TABLE_COUNT,
     lastFolioNumber: 0,
     menu: emptyMenu(),
+    users: [],
     applied: {},
   };
 }
@@ -604,6 +609,9 @@ function applyEvents(
           },
         };
         break;
+      case "user-created":
+      case "user-updated":
+        throw new Error("not implemented");
       default: {
         const unhandled: never = event;
         throw new Error(`Unknown event: ${JSON.stringify(unhandled)}`);

@@ -77,6 +77,12 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "duplicate-group": "Ya existe un grupo con ese nombre.",
   "invalid-group-limits": "Revisa el mínimo y el máximo del grupo.",
   "repeated-group": "Un grupo solo se puede asignar una vez.",
+  "invalid-user-name": "Escribe el nombre del usuario.",
+  "invalid-pin": "El PIN debe tener 4 dígitos.",
+  "duplicate-pin": "Ese PIN ya está en uso.",
+  "unknown-user": "No se encontró el usuario.",
+  "last-admin": "Debe quedar al menos un Admin activo.",
+  "admin-registered": "Este dispositivo ya tiene un Admin. Entra con tu PIN.",
 };
 
 const DRAFT_CONFLICTS: Record<DraftConflict, string> = {

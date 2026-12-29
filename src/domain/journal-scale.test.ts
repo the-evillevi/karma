@@ -216,6 +216,8 @@ const EVERY_EVENT: Record<PosEvent["type"], true> = {
   "modifier-option-added": true,
   "modifier-group-created": true,
   "product-groups-set": true,
+  "user-created": true,
+  "user-updated": true,
 };
 
 function frozen<T>(value: T): T {
