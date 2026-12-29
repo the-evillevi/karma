@@ -1,4 +1,5 @@
 import { Delete } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export const PIN_LENGTH = 4;
@@ -15,6 +16,7 @@ export function PinPad({
   disabled,
   onDigit,
   onDelete,
+  children,
 }: {
   title: string;
   detail?: string;
@@ -23,6 +25,7 @@ export function PinPad({
   disabled: boolean;
   onDigit: (digit: string) => void;
   onDelete: () => void;
+  children?: ReactNode;
 }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-background p-6 text-foreground">
@@ -83,6 +86,7 @@ export function PinPad({
           <Delete className="size-6" />
         </button>
       </div>
+      {children}
     </main>
   );
 }

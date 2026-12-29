@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import type { BusinessAccount } from "../data/business-account.ts";
+import type { Account, BusinessAccount } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
 import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
@@ -21,7 +21,7 @@ import type {
   PosState,
 } from "../domain/journal.ts";
 import { menuFor } from "../domain/menu.ts";
-import { activeUser, registerAdmin } from "../domain/users.ts";
+import { activeUser, registerAdmin, resetAdminPin } from "../domain/users.ts";
 import { catalog } from "./catalog.ts";
 import { localIso } from "./clock.ts";
 import { newId } from "./ids.ts";
@@ -33,6 +33,7 @@ type AppContextValue = {
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
   createAdmin: (pin: string) => Promise<void>;
+  resetPin: (confirmed: Account, pin: string) => Promise<void>;
   signOut: () => void;
 };
 
@@ -115,10 +116,35 @@ export function AppProvider({
     },
     [account, store],
   );
+  const resetPin = useCallback(
+    async ({ accountId }: Account, pin: string) => {
+      const digest = await pinDigest(pin);
+      await store.run((state) => {
+        const owner = state.users.find((known) => known.userId === accountId);
+        const meta = commandMeta({
+          userId: accountId,
+          name: owner?.name ?? ROLE_LABELS.admin,
+          role: "admin",
+        });
+        return resetAdminPin(state, meta, { pinDigest: digest });
+      });
+      setUserId(accountId);
+    },
+    [store],
+  );
   const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
-    () => ({ store, account, user, problem, signIn, createAdmin, signOut }),
-    [store, account, user, problem, signIn, createAdmin, signOut],
+    () => ({
+      store,
+      account,
+      user,
+      problem,
+      signIn,
+      createAdmin,
+      resetPin,
+      signOut,
+    }),
+    [store, account, user, problem, signIn, createAdmin, resetPin, signOut],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -137,8 +163,8 @@ export function useMenu(): Catalog {
 }
 
 export function useSession() {
-  const { user, signIn, createAdmin, signOut } = useApp();
-  return { user, signIn, createAdmin, signOut };
+  const { user, signIn, createAdmin, resetPin, signOut } = useApp();
+  return { user, signIn, createAdmin, resetPin, signOut };
 }
 
 export function useBusinessAccount() {
@@ -151,7 +177,11 @@ export function useBusinessAccount() {
     (email: string, password: string) => account.signIn(email, password),
     [account],
   );
-  return { signedIn, authorize };
+  const confirm = useCallback(
+    (email: string, password: string) => account.confirm(email, password),
+    [account],
+  );
+  return { signedIn, authorize, confirm };
 }
 
 export function useStoreProblem(): Error | null {

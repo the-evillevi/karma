@@ -67,8 +67,12 @@ export class BusinessAccount {
     };
   }
 
-  async confirm(_email: string, _password: string): Promise<Account> {
-    throw new Error("not implemented");
+  async confirm(email: string, password: string): Promise<Account> {
+    const confirmed = await this.authenticate(email, password);
+    if (confirmed.accountId !== this.current()?.accountId) {
+      throw new AccountSignInError("other-account");
+    }
+    return confirmed;
   }
 
   async signIn(email: string, password: string): Promise<void> {

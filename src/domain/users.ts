@@ -77,11 +77,16 @@ export function registerAdmin(
 }
 
 export function resetAdminPin(
-  _state: PosState,
-  _meta: CommandMeta,
-  _input: { pinDigest: string },
+  state: PosState,
+  meta: CommandMeta,
+  input: { pinDigest: string },
 ): CommandBatch {
-  throw new Error("not implemented");
+  return updateUser(state, meta, {
+    userId: meta.actor.userId,
+    role: "admin",
+    active: true,
+    pinDigest: input.pinDigest,
+  });
 }
 
 export function createUser(
