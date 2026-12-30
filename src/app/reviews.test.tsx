@@ -1,0 +1,243 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
+import { closeSale } from "../domain/checkout.ts";
+import { saveOrder } from "../domain/commands.ts";
+import { emptyState } from "../domain/journal.ts";
+import type { Actor, CommandBatch, PosState } from "../domain/journal.ts";
+import type { PaymentMethod } from "../domain/payment.ts";
+import { markReviewed } from "../domain/reviews.ts";
+import {
+  admin,
+  americano,
+  capturedOn,
+  catalog,
+  journalOf,
+  linesOf,
+  mesa,
+  meta,
+} from "../domain/testing.ts";
+import { App } from "./App.tsx";
+import { PILOT_USERS, renderApp, typePin, usersBatch } from "./testing.tsx";
+
+function goTo(hash: string) {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => goTo(""));
+
+const luis: Actor = { userId: "u-barra", name: "Luis", role: "barra" };
+const users = PILOT_USERS.map((user) =>
+  user.userId === luis.userId ? { ...user, name: luis.name } : user,
+);
+
+const charge =
+  (id: string, method: PaymentMethod, actor: Actor) =>
+  (state: PosState): CommandBatch =>
+    closeSale(
+      state,
+      meta(id, actor, "10:30"),
+      { orderId: "o-1", tipCents: 0, payment: { method, receivedCents: 5000 } },
+      catalog.taxRateBps,
+    );
+
+function chargedTwice(): CommandBatch[] {
+  const known = journalOf(emptyState(), [
+    (state) =>
+      saveOrder(state, meta("abrir", luis), {
+        orderId: "o-1",
+        header: mesa(3),
+        lines: linesOf([americano]),
+      }),
+  ]);
+  return [
+    usersBatch(users),
+    ...known,
+    ...capturedOn("tablet-1", known, charge("efectivo", "cash", admin)),
+    ...capturedOn("tablet-2", known, charge("tarjeta", "card", luis)),
+  ];
+}
+
+const inReview = () => createMemoryStorage(chargedTwice());
+const click = (element: HTMLElement) => userEvent.click(element);
+const link = () => screen.queryByRole("link", { name: /Requiere revisión/ });
+const item = () =>
+  screen.findByRole("listitem", { name: "Cobro de $50.00 · A-0001 · Mesa 3" });
+const NOTICE =
+  "Tu cobro de $50.00 de la mesa 3 requiere revisión. Avisa al Admin.";
+
+async function openReviewDialog() {
+  await click(
+    within(await item()).getByRole("button", { name: "Marcar como revisado" }),
+  );
+  return within(await screen.findByRole("dialog"));
+}
+
+describe("EVL-206 [B] Requiere revisión en pantalla", () => {
+  it("[B] Un conflicto se muestra y no se descarta", async () => {
+    await renderApp(<App />, { as: "admin", storage: inReview() });
+    expect(link()?.textContent).toBe("Requiere revisión 1");
+    goTo("#/revision");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Requiere revisión" }),
+    ).toBeDefined();
+    const shown = within(await item());
+    expect(shown.getByText("Cobro de $50.00")).toBeDefined();
+    expect(shown.getByText("A-0001 · Mesa 3")).toBeDefined();
+    expect(shown.getByText("Luis · 15 nov 10:30")).toBeDefined();
+    const applied = shown.getByRole("group", { name: "Quedó en la cuenta" });
+    expect(applied.textContent).toContain("1 × Americano");
+    expect(applied.textContent).toContain("Cobrada con Efectivo por Admin");
+    const held = shown.getByRole("group", { name: "No se aplicó" });
+    expect(held.textContent).toContain("Tarjeta manual");
+    expect(held.textContent).toContain("$50.00");
+  });
+
+  it("[B] Quien cobró se entera de que su cobro requiere revisión", async () => {
+    const storage = createMemoryStorage(chargedTwice().slice(0, -1));
+    await renderApp(<App />, { as: "barra", storage });
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    const [last] = chargedTwice().slice(-1);
+    await act(() => storage.append(last));
+    expect(await screen.findByText(NOTICE)).toBeDefined();
+    goTo("#/cocina");
+    expect(screen.getByText(NOTICE)).toBeDefined();
+  });
+
+  it("does not show the charge of someone else", async () => {
+    await renderApp(<App />, { as: "mesero", storage: inReview() });
+    expect(screen.queryByText(/requiere revisión/)).toBeNull();
+  });
+
+  it("[B] Admin marca un conflicto como revisado", async () => {
+    const storage = inReview();
+    const other = await PosStore.open(storage);
+    const { store } = await renderApp(<App />, { as: "admin", storage });
+    const { orders } = store.getState();
+    goTo("#/revision");
+    const dialog = await openReviewDialog();
+    expect(
+      dialog.getByText(
+        "Devuelve $50.00 al cliente (Tarjeta manual) y anótalo en el motivo. No anules la venta: el primer pago es válido.",
+      ),
+    ).toBeDefined();
+    await userEvent.type(
+      dialog.getByLabelText("Motivo"),
+      "Se devolvieron $50.00 al cliente",
+    );
+    await click(dialog.getByRole("button", { name: "Marcar como revisado" }));
+    expect(await screen.findByText("Nada requiere revisión")).toBeDefined();
+    expect(link()?.textContent).toBe("Requiere revisión");
+    expect(store.getState().orders).toEqual(orders);
+    for (const { held } of [store.getState(), other.getState()]) {
+      expect(held).toMatchObject([
+        {
+          batch: { commandId: "tarjeta" },
+          review: {
+            by: { name: "Admin" },
+            reason: "Se devolvieron $50.00 al cliente",
+          },
+        },
+      ]);
+    }
+    other.close();
+  });
+
+  it("[B] Marcar como revisado exige un motivo", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: inReview(),
+    });
+    goTo("#/revision");
+    const dialog = await openReviewDialog();
+    await click(dialog.getByRole("button", { name: "Marcar como revisado" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      "Escribe el motivo.",
+    );
+    await click(dialog.getByRole("button", { name: "Volver" }));
+    expect(await item()).toBeDefined();
+    expect(store.getState().held[0].review).toBeNull();
+  });
+
+  it("[B] Barra y Mesero no ven la lista", async () => {
+    goTo("#/revision");
+    for (const role of ["barra", "mesero"] as const) {
+      const { unmount } = await renderApp(<App />, {
+        as: role,
+        storage: inReview(),
+      });
+      expect(link()).toBeNull();
+      expect(
+        screen.queryByRole("heading", { name: "Requiere revisión" }),
+      ).toBeNull();
+      expect(
+        screen
+          .getByRole("link", { name: "Venta" })
+          .getAttribute("aria-current"),
+      ).toBe("page");
+      unmount();
+    }
+  });
+
+  it("tells an Admin who charged where to review it", async () => {
+    const mine = chargedTwice();
+    const known = mine.slice(0, 2);
+    const storage = createMemoryStorage([
+      ...known,
+      ...capturedOn("tablet-1", known, charge("efectivo", "cash", luis)),
+      ...capturedOn("tablet-2", known, charge("tarjeta", "card", admin)),
+    ]);
+    await renderApp(<App />, { as: "admin", storage });
+    expect(
+      screen.getByText("Tu cobro de $50.00 de la mesa 3 requiere revisión."),
+    ).toBeDefined();
+    expect(screen.queryByText(/Avisa al Admin/)).toBeNull();
+  });
+
+  it("closes the review when another device already did it", async () => {
+    const { store } = await renderApp(<App />, {
+      as: "admin",
+      storage: inReview(),
+    });
+    goTo("#/revision");
+    const dialog = await openReviewDialog();
+    await act(() =>
+      store.commit(
+        markReviewed(store.getState(), meta("otra", admin, "11:00"), {
+          operationId: "tarjeta",
+          reason: "Ya se devolvió",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(dialog.getByRole("alert").textContent).toBe(
+        "Esto ya se marcó como revisado en otra pantalla.",
+      ),
+    );
+    expect(
+      dialog.queryByRole("button", { name: "Marcar como revisado" }),
+    ).toBeNull();
+    await click(dialog.getByRole("button", { name: "Volver" }));
+    expect(await screen.findByText("Nada requiere revisión")).toBeDefined();
+  });
+
+  it("removes the notice once Admin reviewed the charge", async () => {
+    const { store } = await renderApp(<App />, { storage: inReview() });
+    await typePin("2222");
+    expect(await screen.findByText(NOTICE)).toBeDefined();
+    await act(() =>
+      store.commit(
+        markReviewed(store.getState(), meta("otra", admin, "11:00"), {
+          operationId: "tarjeta",
+          reason: "Ya se devolvió",
+        }),
+      ),
+    );
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+});

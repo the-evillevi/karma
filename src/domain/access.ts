@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   "manage-users",
   "configure-tables",
   "reprint",
+  "review-conflicts",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

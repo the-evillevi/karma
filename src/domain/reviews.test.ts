@@ -1,0 +1,365 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { cancelLine, cancelOrder, voidSale } from "./cancellations.ts";
+import { closeSale } from "./checkout.ts";
+import { advancePreparation, sendComanda } from "./comanda.ts";
+import { saveOrder } from "./commands.ts";
+import { pendingReviews } from "./held-operations.ts";
+import { applyBatch, emptyState, replay } from "./journal.ts";
+import type { CommandBatch, OrderHeader, PosState } from "./journal.ts";
+import type { PaymentMethod } from "./payment.ts";
+import { chargesUnderReview, describeReview, markReviewed } from "./reviews.ts";
+import type { Review } from "./reviews.ts";
+import { daySummary } from "./sales.ts";
+import {
+  admin,
+  amareto,
+  americano,
+  brownie,
+  capturedOn,
+  catalog,
+  journalOf,
+  latte,
+  linesOf,
+  luis,
+  mesa,
+  meta,
+  mostrador,
+  received,
+  rejectionOf,
+  sofi,
+} from "./testing.ts";
+
+const ana = { userId: "u-ana", name: "Ana", role: "barra" as const };
+
+const saveAs =
+  (id: string, header: OrderHeader, ...entries: Parameters<typeof linesOf>) =>
+  (state: PosState): CommandBatch =>
+    saveOrder(state, meta(id, sofi, "10:00"), {
+      orderId: "o-1",
+      header,
+      lines: linesOf(...entries),
+    });
+
+const save = (id: string, ...entries: Parameters<typeof linesOf>) =>
+  saveAs(id, mesa(3), ...entries);
+
+const send = (id: string, comandaId: string) => (state: PosState) =>
+  sendComanda(state, meta(id, sofi, "10:05"), { orderId: "o-1", comandaId });
+
+const charge =
+  (id: string, method: PaymentMethod, actor = luis, tipCents = 0) =>
+  (state: PosState): CommandBatch =>
+    closeSale(
+      state,
+      meta(id, actor, "10:30"),
+      {
+        orderId: "o-1",
+        tipCents,
+        payment: { method, receivedCents: 5000 + tipCents },
+      },
+      catalog.taxRateBps,
+    );
+
+function afterBoth(
+  known: CommandBatch[],
+  first: ((state: PosState) => CommandBatch)[],
+  second: ((state: PosState) => CommandBatch)[],
+): PosState {
+  return replay([
+    ...known,
+    ...capturedOn("tablet", known, ...first),
+    ...capturedOn("telefono", known, ...second),
+  ]);
+}
+
+const open = (header = mesa(3)) =>
+  journalOf(emptyState(), [saveAs("abrir", header, [americano])]);
+
+const chargedTwice = (header = mesa(3), tipCents = 0) =>
+  afterBoth(
+    open(header),
+    [charge("efectivo", "cash", ana)],
+    [charge("tarjeta", "card", luis, tipCents)],
+  );
+
+const reviewsOf = (state: PosState): Review[] =>
+  pendingReviews(state).map((operation) => describeReview(state, operation));
+
+const mark =
+  (operationId: string, reason: string, id = "revisar", actor = admin) =>
+  (state: PosState): CommandBatch =>
+    markReviewed(state, meta(id, actor, "11:00"), { operationId, reason });
+
+describe("EVL-206 [B] Lista de lo que requiere revisión", () => {
+  it("[B] Un conflicto se muestra y no se descarta", () => {
+    expect(reviewsOf(chargedTwice())).toEqual([
+      {
+        operationId: "tarjeta",
+        account: "A-0001 · Mesa 3",
+        what: "Cobro de $50.00",
+        at: "2026-11-15T10:30:00.000-06:00",
+        by: "Luis",
+        applied: {
+          notes: ["Cobrada con Efectivo por Ana"],
+          lines: [
+            { key: "l1", text: "1 × Americano", detail: "", amountCents: 5000 },
+          ],
+          totalCents: 5000,
+        },
+        held: {
+          notes: ["Tarjeta manual"],
+          lines: [],
+          totalCents: 5000,
+        },
+        refund: { amountCents: 5000, method: "card" },
+      },
+    ]);
+  });
+
+  it("[B] Quien cobró se entera de que su cobro requiere revisión", () => {
+    const state = chargedTwice();
+    expect(chargesUnderReview(state, luis.userId)).toEqual([
+      { operationId: "tarjeta", amountCents: 5000, account: "de la mesa 3" },
+    ]);
+    expect(chargesUnderReview(state, ana.userId)).toEqual([]);
+    expect(
+      chargesUnderReview(chargedTwice(mostrador, 500), luis.userId),
+    ).toEqual([
+      {
+        operationId: "tarjeta",
+        amountCents: 5500,
+        account: "de la cuenta A-0001",
+      },
+    ]);
+  });
+
+  it("[B] Admin marca un conflicto como revisado", () => {
+    const before = chargedTwice();
+    const batch = mark("tarjeta", " Se devolvieron $50.00 al cliente ")(before);
+    const after = applyBatch(before, batch);
+    expect(pendingReviews(after)).toEqual([]);
+    expect(chargesUnderReview(after, luis.userId)).toEqual([]);
+    expect(after.held).toEqual([
+      {
+        ...before.held[0],
+        review: {
+          at: "2026-11-15T11:00:00.000-06:00",
+          by: admin,
+          reason: "Se devolvieron $50.00 al cliente",
+        },
+      },
+    ]);
+    expect(after.orders).toEqual(before.orders);
+    expect(daySummary(after, "2026-11-15")).toEqual(
+      daySummary(before, "2026-11-15"),
+    );
+    const known = open();
+    const elsewhere = replay(
+      received([
+        ...known,
+        ...capturedOn("tablet", known, charge("efectivo", "cash", ana)),
+        ...capturedOn("telefono", known, charge("tarjeta", "card")),
+        batch,
+      ]),
+    );
+    expect(pendingReviews(elsewhere)).toEqual([]);
+  });
+
+  it("[B] Marcar como revisado exige un motivo", () => {
+    const state = chargedTwice();
+    expect(rejectionOf(() => mark("tarjeta", "  ")(state))).toBe(
+      "reason-required",
+    );
+    expect(pendingReviews(state)).toHaveLength(1);
+  });
+
+  it("[B] Barra y Mesero no ven la lista", () => {
+    const state = chargedTwice();
+    for (const actor of [luis, sofi]) {
+      expect(
+        rejectionOf(() => mark("tarjeta", "Listo", "r", actor)(state)),
+      ).toBe("not-allowed");
+    }
+  });
+
+  it("refuses to review twice or to review what is not held", () => {
+    const state = chargedTwice();
+    expect(rejectionOf(() => mark("efectivo", "Listo")(state))).toBe(
+      "unknown-review",
+    );
+    const reviewed = applyBatch(state, mark("tarjeta", "Listo")(state));
+    expect(rejectionOf(() => mark("tarjeta", "Otra vez", "r2")(reviewed))).toBe(
+      "already-reviewed",
+    );
+  });
+
+  it("keeps the first review when two devices mark the same operation", () => {
+    const state = chargedTwice();
+    const after = [
+      mark("tarjeta", "Primera", "r1")(state),
+      mark("tarjeta", "Segunda", "r2")(state),
+    ].reduce(applyBatch, state);
+    expect(after.held).toHaveLength(1);
+    expect(after.held[0].review?.reason).toBe("Primera");
+  });
+});
+
+describe("both versions of each kind of operation", () => {
+  const only = (state: PosState): Review => {
+    const [review, ...others] = reviewsOf(state);
+    expect(others).toEqual([]);
+    return review;
+  };
+
+  it("describes an edit, with the table it moved to", () => {
+    const review = only(
+      afterBoth(
+        open(),
+        [save("brownie", [americano], [brownie])],
+        [saveAs("latte", mesa(5), [americano], [latte, 2, [amareto]])],
+      ),
+    );
+    expect(review).toMatchObject({
+      account: "A-0001 · Mesa 3",
+      what: "Edición de la cuenta",
+      by: "Sofi",
+      applied: { notes: ["Cuenta abierta"], totalCents: 8800 },
+      held: {
+        notes: ["Mesa 5"],
+        lines: [
+          { text: "1 × Americano", amountCents: 5000 },
+          { text: "2 × Latte", detail: "Amareto", amountCents: 15000 },
+        ],
+        totalCents: 20000,
+      },
+      refund: null,
+    });
+  });
+
+  it("describes a charge on an account that changed, with its tip", () => {
+    const review = only(
+      afterBoth(
+        open(),
+        [save("latte", [americano], [latte])],
+        [charge("cobro", "card", luis, 500)],
+      ),
+    );
+    expect(review).toMatchObject({
+      what: "Cobro de $55.00",
+      applied: { notes: ["Cuenta abierta"], totalCents: 11500 },
+      held: {
+        notes: ["Tarjeta manual", "Incluye propina de $5.00"],
+        totalCents: 5500,
+      },
+      refund: null,
+    });
+  });
+
+  it("describes a comanda and the step that depended on it", () => {
+    const [comanda, step] = reviewsOf(
+      afterBoth(
+        open(),
+        [send("envio-1", "c-1")],
+        [
+          send("envio-2", "c-2"),
+          (state) =>
+            advancePreparation(state, meta("paso", sofi, "10:06"), {
+              comandaId: "c-2",
+              to: "preparing",
+            }),
+        ],
+      ),
+    );
+    expect(comanda).toMatchObject({
+      what: "Envío a cocina",
+      applied: { lines: [{ text: "1 × Americano", detail: "1 en cocina" }] },
+      held: {
+        notes: [],
+        lines: [{ text: "1 × Americano", amountCents: null }],
+        totalCents: null,
+      },
+    });
+    expect(step).toMatchObject({
+      account: "A-0001 · Mesa 3",
+      what: "Comanda: Preparando",
+    });
+  });
+
+  it("describes cancellations and voids with their reason", () => {
+    const cancelAll = (state: PosState) =>
+      cancelOrder(state, meta("cancelar", admin), {
+        orderId: "o-1",
+        reason: "Se fue",
+      });
+    const edit = save("brownie", [americano], [brownie]);
+    expect(only(afterBoth(open(), [edit], [cancelAll]))).toMatchObject({
+      what: "Cancelación de la cuenta",
+      held: { notes: ["Motivo: Se fue"], lines: [], totalCents: null },
+    });
+    expect(only(afterBoth(open(), [cancelAll], [edit]))).toMatchObject({
+      applied: { notes: ["Cuenta cancelada: Se fue"] },
+    });
+
+    const annul = (id: string, reason: string) => (state: PosState) =>
+      voidSale(state, meta(id, admin), {
+        orderId: "o-1",
+        refundMethod: "cash",
+        reason,
+      });
+    const paid = journalOf(emptyState(), [
+      save("abrir", [americano]),
+      charge("cobro", "cash"),
+    ]);
+    expect(
+      only(afterBoth(paid, [annul("a", "Uno")], [annul("b", "Dos")])),
+    ).toMatchObject({
+      what: "Anulación de la venta",
+      applied: { notes: ["Venta anulada: Uno"] },
+      held: {
+        notes: ["Reembolso: Efectivo", "Motivo: Dos"],
+        totalCents: 5000,
+      },
+    });
+  });
+
+  it("names a cancelled product that only the other device had", () => {
+    const [, , line] = reviewsOf(
+      afterBoth(
+        open(),
+        [save("brownie", [americano], [brownie])],
+        [
+          save("latte", [americano], [latte, 2]),
+          send("envio", "c-1"),
+          (state) =>
+            cancelLine(state, meta("quitar", admin), {
+              orderId: "o-1",
+              lineId: "l2",
+              quantity: 1,
+              reason: "Se equivocó",
+            }),
+        ],
+      ),
+    );
+    expect(line).toMatchObject({
+      what: "Cancelación de una partida",
+      held: {
+        notes: ["Motivo: Se equivocó"],
+        lines: [{ text: "1 × Latte", amountCents: null }],
+      },
+    });
+  });
+
+  it("does not ask to return a second charge when the first was voided later", () => {
+    const state = chargedTwice();
+    const voided = applyBatch(
+      state,
+      voidSale(state, meta("anular", admin, "11:00"), {
+        orderId: "o-1",
+        refundMethod: "cash",
+        reason: "Se equivocó",
+      }),
+    );
+    expect(only(voided).refund).toBeNull();
+  });
+});
