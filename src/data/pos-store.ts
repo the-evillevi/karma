@@ -33,7 +33,9 @@ export function createMemoryStorage(
 ): JournalStorage {
   const batches = structuredClone([...initial]);
   const listeners = new Set<BatchListener>();
+  const acknowledged = new Set<string>();
   let queue = Promise.resolve();
+  let sending = false;
   return {
     exclusive<T>(task: () => Promise<T>): Promise<T> {
       const result = queue.then(task);
@@ -43,14 +45,19 @@ export function createMemoryStorage(
       );
       return result;
     },
-    acknowledge: async () => {
-      throw new Error("not implemented");
+    acknowledge: async (commandId) => {
+      acknowledged.add(commandId);
     },
-    acknowledgedAmong: async () => {
-      throw new Error("not implemented");
-    },
-    sendInTurn: async () => {
-      throw new Error("not implemented");
+    acknowledgedAmong: async (commandIds) =>
+      commandIds.filter((commandId) => acknowledged.has(commandId)),
+    sendInTurn: async (task) => {
+      if (sending) return;
+      sending = true;
+      try {
+        await task();
+      } finally {
+        sending = false;
+      }
     },
     load: async () => structuredClone(batches),
     count: async () => batches.length,
@@ -81,6 +88,7 @@ type HeardBatch = { batch: CommandBatch; position: number };
 export class PosStore {
   private readonly listeners = new Set<() => void>();
   private batches: CommandBatch[] = [];
+  private readonly acknowledged = new Set<string>();
   private state: PosState = replay([]);
   private problem: Error | null = null;
   private recovery: Promise<void> | null = null;
@@ -105,6 +113,7 @@ export class PosStore {
       loaded = true;
       for (const heard of buffer) store.receive(heard);
       await store.recovered();
+      await store.hearAcknowledged();
       return store;
     } catch (error) {
       store.close();
@@ -121,19 +130,23 @@ export class PosStore {
   }
 
   pendingBatches(): CommandBatch[] {
-    return structuredClone(this.batches);
+    return structuredClone(this.unconfirmed());
   }
 
   hasPending(): boolean {
-    throw new Error("not implemented");
+    return this.unconfirmed().length > 0;
   }
 
-  async acknowledge(_commandId: string): Promise<void> {
-    throw new Error("not implemented");
+  async acknowledge(commandId: string): Promise<void> {
+    await this.storage.acknowledge(commandId);
+    this.acknowledged.add(commandId);
   }
 
-  sendInTurn(_task: () => Promise<void>): Promise<void> {
-    throw new Error("not implemented");
+  sendInTurn(task: () => Promise<void>): Promise<void> {
+    return this.storage.sendInTurn(async () => {
+      await this.hearAcknowledged();
+      await task();
+    });
   }
 
   async commit(batch: CommandBatch): Promise<void> {
@@ -177,6 +190,19 @@ export class PosStore {
 
   close(): void {
     this.unsubscribeStorage();
+  }
+
+  private unconfirmed(): CommandBatch[] {
+    return this.batches.filter(
+      ({ commandId }) => !this.acknowledged.has(commandId),
+    );
+  }
+
+  private async hearAcknowledged(): Promise<void> {
+    const pending = this.unconfirmed().map(({ commandId }) => commandId);
+    for (const commandId of await this.storage.acknowledgedAmong(pending)) {
+      this.acknowledged.add(commandId);
+    }
   }
 
   private async catchUp(): Promise<PosState> {

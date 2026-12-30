@@ -44,6 +44,7 @@ openBrowserStore().then(
       server: business,
       metaFor: commandMeta,
     });
+    backup.start();
     show(
       <StrictMode>
         <AppProvider store={store} business={business} backup={backup}>

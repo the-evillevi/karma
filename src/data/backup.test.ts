@@ -56,7 +56,7 @@ async function device(
       return { ...meta(`${deviceId}-op-${operations}`, actor), deviceId };
     },
   });
-  async function newAccount() {
+  async function openAccount() {
     operations += 1;
     const id = `${deviceId}-cuenta-${operations}`;
     const state = await store.run((current) =>
@@ -66,12 +66,11 @@ async function device(
         { orderId: id, header: mostrador, lines: linesOf([americano]) },
       ),
     );
-    return state.orders[id].folio;
+    return state.orders[id];
   }
+  const newAccount = async () => (await openAccount()).folio;
   async function newSale() {
-    const orderId = await newAccount().then(
-      () => `${deviceId}-cuenta-${operations}`,
-    );
+    const { orderId } = await openAccount();
     operations += 1;
     const id = `${deviceId}-cobro-${operations}`;
     await store.run((current) =>
@@ -297,6 +296,7 @@ describe("EVL-208 [C] Envío de operaciones", () => {
   });
 
   it("[C] Enviar no detiene la venta", async () => {
+    vi.stubGlobal("window", new EventTarget());
     const tablet = await registeredDevice();
     tablet.server.push = () => new Promise(() => {});
     const stop = tablet.backup.start();
@@ -355,6 +355,10 @@ describe("EVL-208 [C] Envío de operaciones", () => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("EVL-208 [C] Cuándo se envía", () => {
   const HALF_MINUTE = 30_000;
   let stop = () => {};
@@ -362,7 +366,6 @@ describe("EVL-208 [C] Cuándo se envía", () => {
   afterEach(() => {
     stop();
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   async function startedDevice() {
