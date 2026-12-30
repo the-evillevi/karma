@@ -58,7 +58,7 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     await renderApp(<App />, {
       storage: deviceWithSales(),
       users: CAFE_USERS,
-      business: fakeConnection(authenticate),
+      business: fakeConnection({ authenticate }),
     });
     await typePin("1111");
     await screen.findByRole("heading", { name: "Venta" });
@@ -67,7 +67,7 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
   });
 
   it("[A] Un dispositivo ya autorizado inicia sesión una vez más", async () => {
-    const business = fakeConnection(async () => carlos, null);
+    const business = fakeConnection({ kept: null });
     const { store } = await renderApp(<App />, {
       storage: deviceWithSales(),
       users: CAFE_USERS,
@@ -112,7 +112,10 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
 
   it("[A] Otra cuenta no puede conectar este dispositivo", async () => {
     const other = { accountId: "otro-negocio", email: "otra@ejemplo.com" };
-    const business = fakeConnection(async () => other, null);
+    const business = fakeConnection({
+      authenticate: async () => other,
+      kept: null,
+    });
     const { store } = await renderApp(<App />, {
       storage: deviceWithSales(),
       users: CAFE_USERS,
@@ -134,7 +137,7 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
   });
 
   it("keeps the session of a new device and of a changed PIN", async () => {
-    const newDevice = fakeConnection(async () => carlos, null);
+    const newDevice = fakeConnection({ kept: null });
     const { unmount } = await renderApp(<App />, {
       users: [],
       business: newDevice,
@@ -149,7 +152,7 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
     unmount();
 
-    const forgotten = fakeConnection(async () => carlos, null);
+    const forgotten = fakeConnection({ kept: null });
     await renderApp(<App />, { users: CAFE_USERS, business: forgotten });
     await userEvent.click(
       screen.getByRole("button", { name: "Olvidé mi PIN de Admin" }),

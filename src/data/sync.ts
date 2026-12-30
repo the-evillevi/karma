@@ -3,6 +3,7 @@ import { nextToSync } from "../domain/sync.ts";
 import type { PushResult } from "../domain/sync.ts";
 
 export interface SyncServer {
+  registerDevice(deviceId: string): Promise<string>;
   push(batch: CommandBatch): Promise<PushResult>;
 }
 

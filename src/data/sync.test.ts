@@ -21,6 +21,7 @@ function fakeServer(failures: ("unreachable" | "response-lost" | "ok")[] = []) {
   let log: readonly CommandBatch[] = [];
   const requests: CommandBatch[] = [];
   const server: SyncServer = {
+    registerDevice: async () => "A",
     async push(batch) {
       requests.push(structuredClone(batch));
       const failure = failures[requests.length - 1] ?? "ok";

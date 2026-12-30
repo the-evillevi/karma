@@ -135,6 +135,7 @@ export type PosEvent =
   | { type: "modifier-option-added"; groupId: string; option: ModifierOption }
   | { type: "modifier-group-created"; group: ModifierGroup }
   | { type: "product-groups-set"; productId: string; groupIds: string[] }
+  | { type: "device-registered"; deviceId: string; letter: string }
   | { type: "user-created"; user: User }
   | { type: "user-updated"; userId: string; changes: UserChanges };
 
