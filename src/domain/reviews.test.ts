@@ -526,6 +526,7 @@ describe("what to do with a held payment", () => {
       amountCents: 5000,
       method: "card",
       missingCents: 0,
+      by: "Admin",
     });
     expect(reviewOf(state, "anular")).toMatchObject({
       what: "Anulación de la venta",
@@ -549,7 +550,12 @@ describe("what to do with a held payment", () => {
       amountCents: 6000,
       method: "card",
       situation: "already-paid",
-      returned: { amountCents: 5000, method: "cash", missingCents: 1000 },
+      returned: {
+        amountCents: 5000,
+        method: "cash",
+        missingCents: 1000,
+        by: "Admin",
+      },
     });
   });
 

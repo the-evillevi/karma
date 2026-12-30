@@ -233,7 +233,9 @@ describe("EVL-125 [A] Cancelar una cuenta abierta", () => {
     (state: PosState) =>
       acknowledgeCancellation(state, meta(commandId, actor, "10:35"), {
         comandaId: "c-1",
-        cancellationId: state.comandas["c-1"].cancellationId,
+        cancellationId: Object.hasOwn(state.comandas, "c-1")
+          ? state.comandas["c-1"].cancellationId
+          : null,
       });
 
   it("[A] Cocina confirma una comanda cancelada", () => {

@@ -13,34 +13,35 @@ type ReviewDialogProps = {
   onClose: () => void;
 };
 
-function alreadyReturned({
+function refundOfVoidedCharge({
   amountCents,
   method,
   missingCents,
+  by,
 }: NonNullable<HeldPayment["returned"]>): string {
-  const done = `Ya se devolvieron ${formatMXN(amountCents)} (${PAYMENT_METHOD_LABELS[method]}) en el dispositivo donde se cobró. No los devuelvas otra vez.`;
+  const refund = `Al anular este cobro se indicó devolver ${formatMXN(amountCents)} (${PAYMENT_METHOD_LABELS[method]}). Pregunta a ${by} si el cliente ya los recibió. Si no, devuélvelos y anótalo en el motivo.`;
   return missingCents > 0
-    ? `${done} La propina de ${formatMXN(missingCents)} no se devolvió: si el cliente pagó dos veces, devuélvela y anótalo en el motivo.`
-    : done;
+    ? `${refund} La propina de ${formatMXN(missingCents)} no se incluyó: si el cliente pagó dos veces, devuélvela también.`
+    : refund;
 }
 
-function refundToCheck({
-  amountCents,
-  method,
-  saleStillPaid,
-}: HeldRefund): string {
-  const refund = `${formatMXN(amountCents)} (${PAYMENT_METHOD_LABELS[method]})`;
+function refundOfAppliedSale(
+  { amountCents, method, saleStillPaid }: HeldRefund,
+  by: string,
+): string {
+  const label = PAYMENT_METHOD_LABELS[method];
+  const refund = `${formatMXN(amountCents)} (${label})`;
   return saleStillPaid
-    ? `Al anular se indicó devolver ${refund}, pero la venta sigue cobrada. Si ya se devolvieron, anúlala en Ventas de hoy sin entregar el dinero otra vez y anótalo en el motivo.`
+    ? `Al anular se indicó devolver ${refund}, pero la venta sigue cobrada. Pregunta a ${by} si el cliente ya los recibió. Si es así, anúlala en Ventas de hoy con reembolso en ${label} y no entregues el dinero otra vez. Si la venta es de otro día, anótalo en el motivo.`
     : `La venta ya estaba anulada. Revisa si se devolvieron ${refund} dos veces y anótalo en el motivo.`;
 }
 
 function consequence({ payment, refund, by }: Review): string {
-  if (refund) return refundToCheck(refund);
+  if (refund) return refundOfAppliedSale(refund, by);
   if (!payment) {
     return "Sale de la lista, pero la operación no se aplica y la cuenta no cambia. Escribe en el motivo qué hiciste.";
   }
-  if (payment.returned) return alreadyReturned(payment.returned);
+  if (payment.returned) return refundOfVoidedCharge(payment.returned);
   const amount = formatMXN(payment.amountCents);
   const method = PAYMENT_METHOD_LABELS[payment.method];
   switch (payment.situation) {

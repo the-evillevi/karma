@@ -50,6 +50,7 @@ export type HeldPayment = {
     amountCents: number;
     method: PaymentMethod;
     missingCents: number;
+    by: string;
   } | null;
 };
 
@@ -282,18 +283,21 @@ function describeEvent(
   }
 }
 
-type HeldVoid = Extract<PosEvent, { type: "sale-voided" }>;
+type HeldVoid = Extract<PosEvent, { type: "sale-voided" }> & { by: string };
 
 function voidOnItsDevice(
   state: PosState,
   paymentId: string,
 ): HeldVoid | undefined {
   return state.held
-    .flatMap(({ batch }) => batch.events)
-    .find(
-      (event): event is HeldVoid =>
-        event.type === "sale-voided" && event.paymentId === paymentId,
-    );
+    .flatMap(({ batch }) =>
+      batch.events.flatMap((event) =>
+        event.type === "sale-voided"
+          ? [{ ...event, by: batch.actor.name }]
+          : [],
+      ),
+    )
+    .find((voided) => voided.paymentId === paymentId);
 }
 
 function situationWith(state: PosState, account: Order): PaymentSituation {
@@ -325,6 +329,7 @@ function heldPayment(
           amountCents: voided.amountCents,
           method: voided.refundMethod,
           missingCents: netCents - voided.amountCents,
+          by: voided.by,
         }
       : null,
   };
