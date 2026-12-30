@@ -424,6 +424,40 @@ describe("EVL-206 [A] Operaciones en revisión en el dispositivo", () => {
     }
   });
 
+  it("does not miss what it hears just as it finishes reloading", async () => {
+    const backing = createMemoryStorage();
+    const { storage, deliver } = deliveringByHand(backing);
+    const tab = await PosStore.open(storage);
+    const batches = journalOf(emptyState(), [
+      (state) => mesa3Of(state, "abrir"),
+      (state) =>
+        sendComanda(state, meta("envio", luis), {
+          orderId: "o-1",
+          comandaId: "c-1",
+        }),
+      charge("cobro"),
+    ]);
+    const heardAfterReload = new Promise<void>((resolve) => {
+      const stop = tab.subscribe(() => {
+        stop();
+        queueMicrotask(() => {
+          void backing.append(batches[2]);
+          deliver(batches[2], 2);
+          resolve();
+        });
+      });
+    });
+    await backing.append(batches[0]);
+    await backing.append(batches[1]);
+    deliver(batches[1], 1);
+    await heardAfterReload;
+    await vi.waitFor(() =>
+      expect(tab.getState().orders["o-1"].status).toBe("paid"),
+    );
+    expect(tab.pendingBatches()).toEqual(batches);
+    tab.close();
+  });
+
   it("records nothing when the decision finds nothing to do", async () => {
     const storage = createMemoryStorage();
     const store = await PosStore.open(storage);

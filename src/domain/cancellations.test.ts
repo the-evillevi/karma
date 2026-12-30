@@ -316,6 +316,36 @@ const cancelLatte =
       reason: "Pedido por error",
     });
 
+describe("voiding the sale that was reviewed", () => {
+  it("refuses to void a payment that replaced the one on screen", () => {
+    const { state } = journalOf(save("save", linesOf([americano])));
+    const paid = applyBatch(
+      state,
+      closeSale(
+        state,
+        meta("efectivo", luis),
+        {
+          orderId: "o-1",
+          tipCents: 0,
+          payment: { method: "cash", receivedCents: 5000 },
+        },
+        IVA,
+      ),
+    );
+    const annul = (expectedPaymentId: string) =>
+      rejectionOf(() =>
+        voidSale(paid, meta("anular", admin), {
+          orderId: "o-1",
+          expectedPaymentId,
+          refundMethod: "card",
+          reason: "Se equivocó",
+        }),
+      );
+    expect(annul("tarjeta")).toBe("account-changed");
+    expect(annul("efectivo")).toBe("not rejected");
+  });
+});
+
 describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
   const twoLattes = () =>
     journalOf(save("save", linesOf([latte, 2])), send("c-1")).state;

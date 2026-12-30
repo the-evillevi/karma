@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
+import { voidSale } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
 import { saveOrder } from "../domain/commands.ts";
 import { emptyState } from "../domain/journal.ts";
@@ -149,6 +150,46 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
     other.close();
   });
 
+  it("says the tip is missing when its device returned only the sale", async () => {
+    const known = chargedTwice().slice(0, 2);
+    const storage = createMemoryStorage([
+      ...known,
+      ...capturedOn("tablet-1", known, charge("efectivo", "cash", admin)),
+      ...capturedOn(
+        "tablet-2",
+        known,
+        (state) =>
+          closeSale(
+            state,
+            meta("tarjeta", luis),
+            {
+              orderId: "o-1",
+              tipCents: 1000,
+              payment: { method: "card", receivedCents: 6000 },
+            },
+            catalog.taxRateBps,
+          ),
+        (state) =>
+          voidSale(state, meta("anular", admin), {
+            orderId: "o-1",
+            refundMethod: "cash",
+            reason: "Doble",
+          }),
+      ),
+    ]);
+    await renderApp(<App />, { as: "admin", storage });
+    goTo("#/revision");
+    const [charged] = await screen.findAllByRole("button", {
+      name: "Marcar como revisado",
+    });
+    await click(charged);
+    expect(
+      within(await screen.findByRole("dialog")).getByText(
+        "Ya se devolvieron $50.00 (Efectivo) en el dispositivo donde se cobró. No los devuelvas otra vez. La propina de $10.00 no se devolvió: si el cliente pagó dos veces, devuélvela y anótalo en el motivo.",
+      ),
+    ).toBeDefined();
+  });
+
   it("[B] Marcar como revisado exige un motivo", async () => {
     const { store } = await renderApp(<App />, {
       as: "admin",
@@ -221,6 +262,48 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
         "Se recibieron $50.00 (Tarjeta manual) y la cuenta sigue abierta. Aclara ese pago antes de cobrarla y anótalo en el motivo.",
       ),
     ).toBeDefined();
+  });
+
+  it("keeps the notices short when many charges need review", async () => {
+    const batches = ["o-1", "o-2", "o-3", "o-4"].flatMap((orderId, index) => {
+      const at = (id: string) => `${id}-${orderId}`;
+      const pay = (id: string, actor: Actor) => (state: PosState) =>
+        closeSale(
+          state,
+          meta(at(id), actor),
+          {
+            orderId,
+            tipCents: 0,
+            payment: { method: "card", receivedCents: 5000 },
+          },
+          catalog.taxRateBps,
+        );
+      const known = journalOf({ ...emptyState(), lastFolioNumber: index }, [
+        (state) =>
+          saveOrder(state, meta(at("abrir"), luis), {
+            orderId,
+            header: mesa(index + 1),
+            lines: linesOf([americano]),
+          }),
+      ]);
+      return [
+        ...known,
+        ...capturedOn("tablet-1", known, pay("primero", admin)),
+        ...capturedOn("tablet-2", known, pay("segundo", luis)),
+      ];
+    });
+    await renderApp(<App />, {
+      as: "barra",
+      storage: createMemoryStorage([usersBatch(users), ...batches]),
+    });
+    const notices = screen
+      .getAllByText(/requieren? revisión/)
+      .map((notice) => notice.textContent);
+    expect(notices).toEqual([
+      "Tu cobro de $50.00 de la mesa 1 requiere revisión. Avisa al Admin.",
+      "Tu cobro de $50.00 de la mesa 2 requiere revisión. Avisa al Admin.",
+      "Otros 2 cobros tuyos requieren revisión. Avisa al Admin.",
+    ]);
   });
 
   it("closes the review when another device already did it", async () => {

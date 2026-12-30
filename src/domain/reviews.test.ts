@@ -117,6 +117,7 @@ describe("EVL-206 [B] Lista de lo que requiere revisión", () => {
           amountCents: 5000,
           method: "card",
           situation: "already-paid",
+          returned: null,
         },
       },
     ]);
@@ -257,7 +258,12 @@ describe("both versions of each kind of operation", () => {
         notes: ["Tarjeta manual", "Incluye propina de $5.00"],
         totalCents: 5500,
       },
-      payment: { amountCents: 5500, method: "card", situation: "open" },
+      payment: {
+        amountCents: 5500,
+        method: "card",
+        situation: "open",
+        returned: null,
+      },
     });
   });
 
@@ -372,6 +378,41 @@ describe("both versions of each kind of operation", () => {
     ).toMatchObject([{ text: "1 × Brownie" }]);
   });
 
+  it("names a cancelled product that only the held comanda had", () => {
+    const known = journalOf(emptyState(), [
+      save("abrir", [americano], [brownie]),
+    ]);
+    const [, line] = reviewsOf(
+      afterBoth(
+        known,
+        [save("quitar", [americano])],
+        [
+          send("envio", "c-1"),
+          (state) =>
+            cancelLine(state, meta("cancelar", admin), {
+              orderId: "o-1",
+              lineId: "l2",
+              quantity: 1,
+              reason: "Se equivocó",
+            }),
+        ],
+      ),
+    );
+    expect(line.held.lines).toMatchObject([{ text: "1 × Brownie" }]);
+  });
+
+  it("tells a charge without a table from the table the account moved to", () => {
+    const state = afterBoth(
+      open(mostrador),
+      [saveAs("mover", mesa(5), [americano])],
+      [charge("cobro", "card")],
+    );
+    expect(only(state).held.notes).toEqual(["Sin mesa", "Tarjeta manual"]);
+    expect(chargesUnderReview(state, luis.userId)).toMatchObject([
+      { account: "de la cuenta A-0001" },
+    ]);
+  });
+
   it("shows the paid amount with its tip on both sides", () => {
     const review = only(
       afterBoth(
@@ -466,6 +507,20 @@ describe("what to do with a held payment", () => {
           "Motivo: Se equivocó",
         ],
       },
+    });
+  });
+
+  it("says which part of a charge its own device returned", () => {
+    const state = afterBoth(
+      open(),
+      [charge("efectivo", "cash", ana)],
+      [charge("tarjeta", "card", luis, 1000), annul("anular", "cash")],
+    );
+    expect(reviewOf(state, "tarjeta")?.payment).toEqual({
+      amountCents: 6000,
+      method: "card",
+      situation: "returned",
+      returned: { amountCents: 5000, method: "cash", missingCents: 1000 },
     });
   });
 
