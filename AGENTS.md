@@ -53,7 +53,7 @@ Read `src/domain/journal.ts` and `src/data/pos-store.ts` before changing the jou
 - `catalog/catalog.json`: the menu, generated from the workbook Carlos validated (see `catalog/README.md`). The SKU is the product ID.
 - `src/PosApp.jsx`, `src/ComandaApp.jsx`, `src/karma-data.js`, `prototype*.html`: the original prototype. A visual reference only. Don't extend it.
 
-Reference docs: `DESIGN.md` (visual system), `docs/decisions/ADR-001-offline-first-storage.md` (RxDB + Supabase), `docs/domain/order-lifecycle.md` (order states and events).
+Reference docs: `DESIGN.md` (visual system), ["Diseño de sincronización entre dispositivos"](https://linear.app/evillevi/document/diseno-de-sincronizacion-entre-dispositivos-eb04a3a8cdfe) in Linear (RxDB + Supabase), `docs/domain/order-lifecycle.md` (order states and events).
 
 ## Where the project stands
 
