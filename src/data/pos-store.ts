@@ -92,7 +92,7 @@ export class PosStore {
       store.batches = store.uniqueBatches(batches);
       loaded = true;
       for (const heard of buffer) store.receive(heard);
-      await store.recovery;
+      await store.recovered();
       return store;
     } catch (error) {
       store.close();
@@ -134,7 +134,7 @@ export class PosStore {
       } catch (cause) {
         throw new StorageWriteError(cause);
       }
-      await this.recovery;
+      await this.recovered();
       if (this.problem) throw new StoreOutOfSyncError();
       this.publish(
         snapshot,
@@ -156,10 +156,10 @@ export class PosStore {
   }
 
   private async catchUp(): Promise<PosState> {
-    await this.recovery;
+    await this.recovered();
     if (this.problem) throw new StoreOutOfSyncError();
     await this.applyUnheardBatches();
-    await this.recovery;
+    await this.recovered();
     if (this.problem) throw new StoreOutOfSyncError();
     return this.state;
   }
@@ -209,9 +209,11 @@ export class PosStore {
   }
 
   private recover(): void {
-    this.recovery = this.resync().finally(() => {
-      this.recovery = null;
-    });
+    this.recovery = this.resync();
+  }
+
+  private async recovered(): Promise<void> {
+    while (this.recovery) await this.recovery;
   }
 
   private async resync(): Promise<void> {
@@ -239,6 +241,7 @@ export class PosStore {
     } catch (cause) {
       this.problem = cause instanceof Error ? cause : new Error(String(cause));
     }
+    this.recovery = null;
     this.notify();
   }
 }

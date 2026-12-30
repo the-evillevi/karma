@@ -18,6 +18,7 @@ import { formatMXN } from "./money.ts";
 import {
   headerLabel,
   requiredCustomerFields,
+  tableOf,
   trimCustomer,
 } from "./order-header.ts";
 import { lineDetail, lineTotalCents } from "./order.ts";
@@ -39,12 +40,17 @@ export type Version = {
 };
 
 export type PaymentSituation =
-  "already-paid" | "paid-later" | "open" | "closed" | "returned";
+  "already-paid" | "paid-later" | "open" | "closed";
 
 export type HeldPayment = {
   amountCents: number;
   method: PaymentMethod;
   situation: PaymentSituation;
+  returned: {
+    amountCents: number;
+    method: PaymentMethod;
+    missingCents: number;
+  } | null;
 };
 
 export type Review = {
@@ -144,15 +150,16 @@ function lineNameOnAnyDevice(
   { account, orderId }: HeldOperation,
   lineId: string,
 ): string {
-  const heldEdits = state.held.flatMap(({ batch }) =>
+  const heldLines = state.held.flatMap(({ batch }) =>
     batch.events.flatMap((event) =>
-      event.type === "order-saved" && event.orderId === orderId
-        ? event.lines
+      (event.type === "order-saved" || event.type === "comanda-sent") &&
+      event.orderId === orderId
+        ? event.lines.map(({ lineId, name }) => ({ lineId, name }))
         : [],
     ),
   );
   const cancelled = account?.cancelledLines.map(({ line }) => line) ?? [];
-  const line = [...heldEdits, ...(account?.lines ?? []), ...cancelled].find(
+  const line = [...heldLines, ...(account?.lines ?? []), ...cancelled].find(
     (candidate) => candidate.lineId === lineId,
   );
   return line?.name ?? "producto";
@@ -174,8 +181,9 @@ function movedFrom(
   { account }: HeldOperation,
   table: number | null | undefined,
 ): string[] {
-  const moved = table && account && table !== account.header.table;
-  return moved ? [tableLabel(table)] : [];
+  if (table === undefined || !account) return [];
+  if (table === tableOf(account.header)) return [];
+  return [table === null ? "Sin mesa" : tableLabel(table)];
 }
 
 function described(
@@ -254,20 +262,21 @@ function describeEvent(
   }
 }
 
-function voidedOnItsDevice(state: PosState, paymentId: string): boolean {
-  return state.held.some(({ batch }) =>
-    batch.events.some(
-      (event) => event.type === "sale-voided" && event.paymentId === paymentId,
-    ),
-  );
+type HeldVoid = Extract<PosEvent, { type: "sale-voided" }>;
+
+function voidOnItsDevice(
+  state: PosState,
+  paymentId: string,
+): HeldVoid | undefined {
+  return state.held
+    .flatMap(({ batch }) => batch.events)
+    .find(
+      (event): event is HeldVoid =>
+        event.type === "sale-voided" && event.paymentId === paymentId,
+    );
 }
 
-function paymentSituation(
-  state: PosState,
-  account: Order,
-  paymentId: string,
-): PaymentSituation {
-  if (voidedOnItsDevice(state, paymentId)) return "returned";
+function situationWith(state: PosState, account: Order): PaymentSituation {
   switch (currentAccount(state, account).status) {
     case "open":
       return "open";
@@ -285,10 +294,19 @@ function heldPayment(
   const { account, batch } = operation;
   const charge = chargeOf(operation);
   if (!charge || !account) return null;
+  const { netCents, method } = charge.settlement;
+  const voided = voidOnItsDevice(state, batch.commandId);
   return {
-    amountCents: charge.settlement.netCents,
-    method: charge.settlement.method,
-    situation: paymentSituation(state, account, batch.commandId),
+    amountCents: netCents,
+    method,
+    situation: situationWith(state, account),
+    returned: voided
+      ? {
+          amountCents: voided.amountCents,
+          method: voided.refundMethod,
+          missingCents: netCents - voided.amountCents,
+        }
+      : null,
   };
 }
 
@@ -321,7 +339,7 @@ export function describeReview(
 
 function accountInSentence(
   account: Order | null,
-  { table = account?.header.table }: HeldCharge,
+  { table = account && tableOf(account.header) }: HeldCharge,
 ): string {
   if (table) return `de la mesa ${table}`;
   return account ? `de la cuenta ${account.folio}` : "";

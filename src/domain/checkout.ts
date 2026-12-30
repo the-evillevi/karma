@@ -2,6 +2,7 @@ import type { CommandBatch, CommandMeta, Order, PosState } from "./journal.ts";
 import type { PaymentInput, PaymentMethod } from "./payment.ts";
 import { can } from "./access.ts";
 import { CommandRejectedError, requireOpen } from "./commands.ts";
+import { tableOf } from "./order-header.ts";
 import { orderTotals } from "./order.ts";
 import { settle } from "./payment.ts";
 import { amountDue } from "./tip.ts";
@@ -56,7 +57,7 @@ export function closeSale(
         type: "sale-closed",
         orderId: input.orderId,
         baseCommandId: order.lastCommandId,
-        table: order.header.table,
+        table: tableOf(order.header),
         tipCents: input.tipCents,
         settlement,
         totals,

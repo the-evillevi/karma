@@ -307,9 +307,17 @@ describe("EVL-206 [A] Detectar el conflicto y conservar las dos versiones", () =
       events: batch.events.map((event) => {
         const old = { ...event };
         if ("baseCommandId" in old) delete old.baseCommandId;
+        if ("table" in old) delete old.table;
         return old;
       }),
     }));
+    expect(Object.keys(before[2].events[0]).sort()).toEqual([
+      "orderId",
+      "settlement",
+      "tipCents",
+      "totals",
+      "type",
+    ]);
     expect(JSON.stringify(before)).not.toContain("baseCommandId");
     const state = replay(before);
     expect(state.orders["o-1"]).toMatchObject({

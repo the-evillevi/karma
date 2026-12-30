@@ -1,11 +1,18 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import { voidSale } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
 import { saveOrder } from "../domain/commands.ts";
-import { emptyState } from "../domain/journal.ts";
+import { emptyState, replay } from "../domain/journal.ts";
 import type { Actor, CommandBatch, PosState } from "../domain/journal.ts";
 import type { PaymentMethod } from "../domain/payment.ts";
 import { markReviewed } from "../domain/reviews.ts";
@@ -21,6 +28,7 @@ import {
   meta,
 } from "../domain/testing.ts";
 import { App } from "./App.tsx";
+import { VoidSaleDialog } from "./cancel/VoidSaleDialog.tsx";
 import { PILOT_USERS, renderApp, typePin, usersBatch } from "./testing.tsx";
 
 function goTo(hash: string) {
@@ -346,5 +354,38 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
       ),
     );
     expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+});
+
+describe("voiding a sale whose payment was replaced", () => {
+  it("asks to review the account instead of voiding the other payment", async () => {
+    const known = chargedTwice();
+    const paidBy = (charged: CommandBatch) =>
+      replay([...known.slice(0, 2), charged]).orders["o-1"];
+    const [first, second] = known.slice(-2).map(paidBy);
+    function Screen() {
+      const [order, setOrder] = useState(second);
+      return (
+        <>
+          <button onClick={() => setOrder(first)}>Llega el otro cobro</button>
+          {order.sale && (
+            <VoidSaleDialog
+              order={order}
+              sale={order.sale}
+              returnFocus={document.body}
+              onClose={() => {}}
+            />
+          )}
+        </>
+      );
+    }
+    await renderApp(<Screen />, { as: "admin", storage: inReview() });
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Anular venta" })).toBeDefined();
+    fireEvent.click(screen.getByText("Llega el otro cobro"));
+    expect(dialog.getByRole("alert").textContent).toBe(
+      "El cobro de esta cuenta cambió en otra pantalla. Vuelve y revísalo antes de anular.",
+    );
+    expect(dialog.queryByRole("button", { name: "Anular venta" })).toBeNull();
   });
 });

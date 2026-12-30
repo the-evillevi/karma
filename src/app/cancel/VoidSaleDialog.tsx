@@ -21,6 +21,9 @@ const METHODS: PaymentMethod[] = ["cash", "card", "transfer"];
 const VOIDED_ELSEWHERE =
   "Esta venta ya se anuló en otra pantalla. No devuelvas el dinero otra vez.";
 
+const PAYMENT_CHANGED =
+  "El cobro de esta cuenta cambió en otra pantalla. Vuelve y revísalo antes de anular.";
+
 function consequence(sale: ClosedSale): string {
   const refund = `Se anula la venta por ${formatMXN(sale.totals.totalCents)}. La venta y su pago original se conservan. No devuelvas el dinero hasta ver la confirmación.`;
   return sale.tipCents > 0
@@ -35,18 +38,29 @@ export function VoidSaleDialog({
   onClose,
 }: VoidSaleDialogProps) {
   const [refundMethod, setRefundMethod] = useState(sale.settlement.method);
+  const [openedPaymentId] = useState(sale.paymentId);
   const [reason, setReason] = useState("");
   const { failure, busy, save, clearFailure } = useGuardedSave(onClose);
 
   function submit() {
-    const input = { orderId: order.orderId, refundMethod, reason };
+    const input = {
+      orderId: order.orderId,
+      expectedPaymentId: openedPaymentId,
+      refundMethod,
+      reason,
+    };
     void save(
       (state, meta) => voidSale(state, meta, input),
       `Venta ${order.folio} anulada. Devuelve ${formatMXN(sale.totals.totalCents)} al cliente (${PAYMENT_METHOD_LABELS[refundMethod]}).`,
     );
   }
 
-  const voidedElsewhere = order.saleVoid !== null && !busy;
+  const changedElsewhere =
+    order.saleVoid !== null
+      ? VOIDED_ELSEWHERE
+      : sale.paymentId !== openedPaymentId
+        ? PAYMENT_CHANGED
+        : undefined;
 
   return (
     <ReasonDialog
@@ -56,7 +70,7 @@ export function VoidSaleDialog({
       submitLabel="Anular venta"
       busy={busy}
       failure={failure}
-      alreadyDone={voidedElsewhere ? VOIDED_ELSEWHERE : undefined}
+      alreadyDone={busy ? undefined : changedElsewhere}
       reason={reason}
       returnFocus={returnFocus}
       onReasonChange={setReason}

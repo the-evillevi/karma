@@ -12,18 +12,32 @@ function sentence({ amountCents, account }: ChargeUnderReview): string {
     .join(" ");
 }
 
+const NAMED_CHARGES = 2;
+
+function noticesFor(charges: ChargeUnderReview[]): string[] {
+  const named = charges.slice(0, NAMED_CHARGES).map(sentence);
+  const others = charges.length - named.length;
+  if (others === 0) return named;
+  return [
+    ...named,
+    others === 1
+      ? "Otro cobro tuyo requiere revisión."
+      : `Otros ${others} cobros tuyos requieren revisión.`,
+  ];
+}
+
 export function ChargeNotices({ user }: { user: User }) {
   const measure = usePublishedHeight("--charge-notices-offset");
-  const charges = chargesUnderReview(usePosState(), user.userId);
+  const notices = noticesFor(chargesUnderReview(usePosState(), user.userId));
   const advice = can(user.role, "review-conflicts") ? "" : " Avisa al Admin.";
   return (
     <div ref={measure} role="status" className="flex shrink-0 flex-col">
-      {charges.map((charge) => (
+      {notices.map((notice, index) => (
         <p
-          key={charge.operationId}
+          key={index}
           className="border-b border-warning-border bg-warning px-4 py-2 text-sm font-medium text-warning-foreground"
         >
-          {`${sentence(charge)}${advice}`}
+          {`${notice}${advice}`}
         </p>
       ))}
     </div>

@@ -57,6 +57,7 @@ export type CancelLineInput = {
 
 export type VoidSaleInput = {
   orderId: string;
+  expectedPaymentId?: string;
   refundMethod: PaymentMethod;
   reason: string;
 };
@@ -70,6 +71,12 @@ export function voidSale(
   const order = findOrder(state, input.orderId);
   requireNotVoid(order);
   if (!order.sale) throw new CommandRejectedError("sale-not-closed");
+  if (
+    input.expectedPaymentId !== undefined &&
+    input.expectedPaymentId !== order.sale.paymentId
+  ) {
+    throw new CommandRejectedError("account-changed");
+  }
   return {
     ...meta,
     actor: structuredClone(meta.actor),

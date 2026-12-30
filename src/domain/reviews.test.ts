@@ -497,7 +497,11 @@ describe("what to do with a held payment", () => {
       [charge("efectivo", "cash", ana)],
       [charge("tarjeta", "card"), annul("anular", "card")],
     );
-    expect(reviewOf(state, "tarjeta")?.payment?.situation).toBe("returned");
+    expect(reviewOf(state, "tarjeta")?.payment?.returned).toEqual({
+      amountCents: 5000,
+      method: "card",
+      missingCents: 0,
+    });
     expect(reviewOf(state, "anular")).toMatchObject({
       what: "Anulación de la venta",
       held: {
@@ -519,7 +523,7 @@ describe("what to do with a held payment", () => {
     expect(reviewOf(state, "tarjeta")?.payment).toEqual({
       amountCents: 6000,
       method: "card",
-      situation: "returned",
+      situation: "already-paid",
       returned: { amountCents: 5000, method: "cash", missingCents: 1000 },
     });
   });

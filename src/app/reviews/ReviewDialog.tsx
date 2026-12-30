@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { markReviewed } from "../../domain/reviews.ts";
-import type { Review } from "../../domain/reviews.ts";
+import type { HeldPayment, Review } from "../../domain/reviews.ts";
 import { ReasonDialog } from "../cancel/ReasonDialog.tsx";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 
@@ -13,10 +13,22 @@ type ReviewDialogProps = {
   onClose: () => void;
 };
 
+function alreadyReturned({
+  amountCents,
+  method,
+  missingCents,
+}: NonNullable<HeldPayment["returned"]>): string {
+  const done = `Ya se devolvieron ${formatMXN(amountCents)} (${PAYMENT_METHOD_LABELS[method]}) en el dispositivo donde se cobró. No los devuelvas otra vez.`;
+  return missingCents > 0
+    ? `${done} La propina de ${formatMXN(missingCents)} no se devolvió: si el cliente pagó dos veces, devuélvela y anótalo en el motivo.`
+    : done;
+}
+
 function consequence({ payment }: Review): string {
   if (!payment) {
     return "Sale de la lista, pero la operación no se aplica y la cuenta no cambia. Escribe en el motivo qué hiciste.";
   }
+  if (payment.returned) return alreadyReturned(payment.returned);
   const amount = formatMXN(payment.amountCents);
   const method = PAYMENT_METHOD_LABELS[payment.method];
   switch (payment.situation) {
@@ -28,8 +40,6 @@ function consequence({ payment }: Review): string {
       return `Se recibieron ${amount} (${method}) y la cuenta sigue abierta. Aclara ese pago antes de cobrarla y anótalo en el motivo.`;
     case "closed":
       return `La cuenta ya está cancelada o anulada. Si no se ha devuelto este cobro, devuelve ${amount} al cliente (${method}) y anótalo en el motivo.`;
-    case "returned":
-      return `Este cobro de ${amount} (${method}) ya se devolvió en el dispositivo donde se hizo. No lo devuelvas otra vez.`;
   }
 }
 
