@@ -1,18 +1,31 @@
+import { can } from "./access.ts";
+import { CommandRejectedError } from "./commands.ts";
 import type { CommandBatch, CommandMeta, PosState } from "./journal.ts";
 
 export const UNKNOWN_DEVICE = "dev-unknown";
 
 export function folioLetterOf(
-  _state: PosState,
-  _deviceId: string,
+  state: PosState,
+  deviceId: string,
 ): string | null {
-  throw new Error("not implemented");
+  return Object.hasOwn(state.folioLetters, deviceId)
+    ? state.folioLetters[deviceId]
+    : null;
 }
 
 export function registerDevice(
-  _state: PosState,
-  _meta: CommandMeta,
-  _input: { letter: string },
+  state: PosState,
+  meta: CommandMeta,
+  { letter }: { letter: string },
 ): CommandBatch | null {
-  throw new Error("not implemented");
+  if (!can(meta.actor.role, "connect-device")) {
+    throw new CommandRejectedError("not-allowed", "connect-device");
+  }
+  const { deviceId } = meta;
+  if (folioLetterOf(state, deviceId) === letter) return null;
+  return {
+    ...meta,
+    actor: structuredClone(meta.actor),
+    events: [{ type: "device-registered", deviceId, letter }],
+  };
 }

@@ -5,11 +5,15 @@ import type {
   Authenticate,
   BusinessConnection,
 } from "../data/business-account.ts";
+import { Backup } from "../data/backup.ts";
 import { carlos, fakeConnection } from "../data/fake-connection.ts";
+import { fakeServer } from "../data/fake-server.ts";
+import type { SyncServer } from "../data/sync.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import type { Role, User } from "../domain/access.ts";
 import type { CommandBatch } from "../domain/journal.ts";
+import { commandMeta } from "./command-meta.ts";
 import { AppProvider } from "./context.tsx";
 import { resetDraftCache } from "./draft.ts";
 import { ToastProvider } from "./toast.tsx";
@@ -87,6 +91,7 @@ type RenderAppOptions = {
   users?: readonly User[];
   authenticate?: Authenticate;
   business?: BusinessConnection;
+  server?: SyncServer;
 };
 
 export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
@@ -94,13 +99,19 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const storage = options.storage ?? createMemoryStorage();
   await storeUsers(storage, options.users ?? PILOT_USERS);
   const store = await PosStore.open(storage);
+  const business =
+    options.business ?? fakeConnection({ authenticate: options.authenticate });
+  const backup = new Backup({
+    store,
+    business,
+    server: options.server ?? fakeServer(),
+    metaFor: commandMeta,
+  });
   const view = render(
     <AppProvider
       store={store}
-      business={
-        options.business ??
-        fakeConnection({ authenticate: options.authenticate })
-      }
+      business={business}
+      backup={backup}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountSignInError } from "./business-account.ts";
+import { paidAccounts } from "../domain/testing.ts";
 import { SESSION_KEY, connectSupabase } from "./supabase-connection.ts";
 
 const carlos = { accountId: "cuenta-1", email: "carlos@ejemplo.com" };
@@ -236,5 +237,91 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     stop();
     window.dispatchEvent(new StorageEvent("storage", { key: SESSION_KEY }));
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("EVL-208 [B] Llamadas a Supabase", () => {
+  const config = {
+    url: "https://karma.supabase.test",
+    publishableKey: "sb_publishable_prueba",
+  };
+  const answer = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+
+  function supabaseReplies(reply: () => Response) {
+    const calls: { path: string; token: string | null; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(String(input));
+        if (pathname === "/auth/v1/token") {
+          return answer(200, {
+            access_token: "e30.e30.e30",
+            token_type: "bearer",
+            expires_in: 3600,
+            refresh_token: "r",
+            user: { id: carlos.accountId, email: carlos.email },
+          });
+        }
+        calls.push({
+          path: pathname,
+          token: new Headers(init?.headers).get("authorization"),
+          body: JSON.parse(String(init?.body)),
+        });
+        return reply();
+      },
+    );
+    return calls;
+  }
+
+  async function connected() {
+    const connection = connectSupabase(config);
+    await connection.authenticate(carlos.email, "secreta");
+    await connection.keepSession(carlos.accountId);
+    return connection;
+  }
+
+  const sale = paidAccounts(1)[0];
+
+  it("registers the device and sends the operation as the business", async () => {
+    const calls = supabaseReplies(() => answer(200, "B"));
+    const connection = await connected();
+    expect(await connection.registerDevice("telefono")).toBe("B");
+    supabaseReplies(() => answer(200, "accepted"));
+    expect(calls).toEqual([
+      {
+        path: "/rest/v1/rpc/register_device",
+        token: "Bearer e30.e30.e30",
+        body: { device_id: "telefono" },
+      },
+    ]);
+    expect(await connection.push(sale)).toBe("accepted");
+  });
+
+  it.each([
+    ["an error", () => answer(400, { code: "22P02", message: "no" })],
+    ["too many requests", () => answer(429, { message: "slow down" })],
+    ["an unknown answer", () => answer(200, "tal vez")],
+    [
+      "the page of a Wi-Fi network",
+      () =>
+        new Response("<html>Acepta los términos</html>", {
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+  ])("does not take %s for a confirmation", async (_name, reply) => {
+    supabaseReplies(reply);
+    const connection = await connected();
+    await expect(connection.push(sale)).rejects.toBeDefined();
+    await expect(connection.registerDevice("telefono")).rejects.toBeDefined();
+    expect(connection.isConnected()).toBe(true);
+  });
+
+  it("does not call anyone without the address of the project", async () => {
+    const connection = connectSupabase({ url: "", publishableKey: "" });
+    await expect(connection.push(sale)).rejects.toThrow(AccountSignInError);
   });
 });

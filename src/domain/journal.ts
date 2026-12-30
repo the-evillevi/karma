@@ -12,6 +12,7 @@ import type {
   OptionChanges,
   ProductChanges,
 } from "./menu.ts";
+import { withFolioUsed } from "./folios.ts";
 import { operationToHold } from "./held-operations.ts";
 import type { HeldOperation } from "./held-operations.ts";
 import { emptyMenu } from "./menu.ts";
@@ -208,7 +209,8 @@ export type PosState = {
   orders: Record<string, Order>;
   comandas: Record<string, Comanda>;
   tableCount: number;
-  lastFolioNumber: number;
+  lastFolioNumbers: Record<string, number>;
+  folioLetters: Record<string, string>;
   menu: MenuState;
   users: User[];
   held: HeldOperation[];
@@ -232,16 +234,13 @@ export function emptyState(): PosState {
     orders: {},
     comandas: {},
     tableCount: DEFAULT_TABLE_COUNT,
-    lastFolioNumber: 0,
+    lastFolioNumbers: {},
+    folioLetters: {},
     menu: emptyMenu(),
     users: [],
     held: [],
     applied: {},
   };
-}
-
-export function folioFor(folioNumber: number): string {
-  return `A-${String(folioNumber).padStart(4, "0")}`;
 }
 
 export function canonicalJson(content: unknown): string {
@@ -438,10 +437,7 @@ function applyEvents(
             };
         next.orders[event.orderId] = order;
         if (!existing) {
-          next.lastFolioNumber = Math.max(
-            next.lastFolioNumber,
-            Number(event.folio.slice(2)),
-          );
+          next.lastFolioNumbers = withFolioUsed(next, event.folio);
         }
         break;
       }
@@ -458,6 +454,12 @@ function applyEvents(
               }
             : operation,
         );
+        break;
+      case "device-registered":
+        next.folioLetters = {
+          ...next.folioLetters,
+          [event.deviceId]: event.letter,
+        };
         break;
       case "tables-configured":
         next.tableCount = event.count;

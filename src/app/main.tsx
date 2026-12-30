@@ -2,8 +2,10 @@ import { StrictMode } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
+import { Backup } from "../data/backup.ts";
 import { App } from "./App.tsx";
 import { connectBusiness, isPreview, openBrowserStore } from "./boot.ts";
+import { commandMeta } from "./command-meta.ts";
 import { AppProvider } from "./context.tsx";
 import { Environment } from "./Environment.tsx";
 import { ToastProvider } from "./toast.tsx";
@@ -34,16 +36,24 @@ show(
 );
 
 openBrowserStore().then(
-  (store) =>
+  (store) => {
+    const business = connectBusiness();
+    const backup = new Backup({
+      store,
+      business,
+      server: business,
+      metaFor: commandMeta,
+    });
     show(
       <StrictMode>
-        <AppProvider store={store} business={connectBusiness()}>
+        <AppProvider store={store} business={business} backup={backup}>
           <ToastProvider>
             <App />
           </ToastProvider>
         </AppProvider>
       </StrictMode>,
-    ),
+    );
+  },
   (error: unknown) => {
     console.error(error);
     show(

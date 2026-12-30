@@ -495,7 +495,7 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
     const store = await PosStore.open(storage);
     const elapsed = performance.now() - start;
     expect(Object.keys(store.getState().orders)).toHaveLength(1200);
-    expect(store.getState().lastFolioNumber).toBe(1200);
+    expect(store.getState().lastFolioNumbers).toEqual({ A: 1200 });
     expect(elapsed).toBeLessThan(2000);
     store.close();
   });

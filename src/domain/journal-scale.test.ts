@@ -24,6 +24,7 @@ import {
   updateModifierOption,
 } from "./menu.ts";
 import { markReviewed } from "./reviews.ts";
+import { registerDevice } from "./devices.ts";
 import { configureTables } from "./tables.ts";
 import { createUser, registerAdmin, updateUser } from "./users.ts";
 import {
@@ -77,6 +78,13 @@ const beforeCharging = replay(
 
 const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) => configureTables(state, meta("mesas", admin), { count: 12 }),
+  (state) => {
+    const batch = registerDevice(state, meta("registrar", admin), {
+      letter: "A",
+    });
+    if (!batch) throw new Error("The device was already registered");
+    return batch;
+  },
   (state) =>
     registerAdmin(state, meta("alta-admin", admin), { pinDigest: "h-7391" }),
   (state) =>
@@ -245,6 +253,7 @@ const EVERY_EVENT: Record<PosEvent["type"], true> = {
   "modifier-option-added": true,
   "modifier-group-created": true,
   "product-groups-set": true,
+  "device-registered": true,
   "user-created": true,
   "user-updated": true,
 };
@@ -264,7 +273,7 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
     const state = replay(journal);
     const elapsed = performance.now() - start;
     expect(Object.keys(state.orders)).toHaveLength(1200);
-    expect(state.lastFolioNumber).toBe(1200);
+    expect(state.lastFolioNumbers).toEqual({ A: 1200 });
     expect(elapsed).toBeLessThan(2000);
   });
 

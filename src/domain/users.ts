@@ -1,7 +1,7 @@
-import { can } from "./access.ts";
+import { ROLE_LABELS, can } from "./access.ts";
 import type { Role, User } from "./access.ts";
 import { CommandRejectedError } from "./commands.ts";
-import type { CommandBatch, CommandMeta, PosState } from "./journal.ts";
+import type { Actor, CommandBatch, CommandMeta, PosState } from "./journal.ts";
 
 export type NewUserInput = {
   userId: string;
@@ -33,6 +33,15 @@ export function hasActiveAdmin(users: readonly User[]): boolean {
 
 export function isKnownUser(users: readonly User[], userId: string): boolean {
   return users.some((user) => user.userId === userId);
+}
+
+export function accountActor(state: PosState, accountId: string): Actor {
+  const owner = state.users.find((known) => known.userId === accountId);
+  return {
+    userId: accountId,
+    name: owner?.name ?? ROLE_LABELS.admin,
+    role: "admin",
+  };
 }
 
 function requireManager(meta: CommandMeta): void {
