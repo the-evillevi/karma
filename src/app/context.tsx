@@ -126,9 +126,10 @@ export function AppProvider({
       await store.run((state) =>
         registerAdmin(state, meta, { pinDigest: digest }),
       );
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store],
+    [store, business],
   );
   const resetPin = useCallback(
     async ({ accountId }: Account, pin: string) => {
@@ -142,9 +143,10 @@ export function AppProvider({
         });
         return resetAdminPin(state, meta, { pinDigest: digest });
       });
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store],
+    [store, business],
   );
   const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
@@ -194,7 +196,17 @@ export function useBusinessAccount() {
     },
     [authenticate, store],
   );
-  return { authenticate, confirmOwner };
+  const connect = useCallback(
+    async (email: string, password: string) => {
+      const { accountId } = await confirmOwner(email, password);
+      await business.keepSession(accountId);
+    },
+    [business, confirmOwner],
+  );
+  const connected = useSyncExternalStore(business.subscribe, () =>
+    business.isConnected(),
+  );
+  return { authenticate, confirmOwner, connect, connected };
 }
 
 export function useStoreProblem(): Error | null {

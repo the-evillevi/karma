@@ -9,6 +9,7 @@ export type SupabaseConfig = {
 };
 
 export const SESSION_KEY = "karma.session.v1";
+const TRIAL_KEY = `${SESSION_KEY}.trial`;
 
 function failureOf(error: AuthError): SignInFailure {
   if (error.code === "invalid_credentials") return "wrong-credentials";
@@ -18,24 +19,99 @@ function failureOf(error: AuthError): SignInFailure {
   return "unavailable";
 }
 
+function storedSession(): string | null {
+  try {
+    return window.localStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function accountOf(session: string | undefined): string | null {
+  const saved = JSON.parse(session ?? "null") as {
+    user?: { id?: string };
+  } | null;
+  return saved?.user?.id ?? null;
+}
+
+const TOO_MANY_REQUESTS = 429;
+
+async function answerOfSupabase(
+  ...request: Parameters<typeof fetch>
+): Promise<Response> {
+  const response = await fetch(...request);
+  const type = response.headers.get("content-type") ?? "";
+  const refused = !response.ok && type.includes("json");
+  if (response.ok || (refused && response.status !== TOO_MANY_REQUESTS)) {
+    return response;
+  }
+  throw new TypeError(`No answer from Supabase: ${response.status}`);
+}
+
 export function connectSupabase({
   url,
   publishableKey,
 }: SupabaseConfig): BusinessConnection {
-  let client: SupabaseClient | undefined;
+  const listeners = new Set<() => void>();
+  const trial = new Map<string, string>();
+  let signingIn: SupabaseClient | undefined;
+  let connected: SupabaseClient | undefined;
+
+  function notify() {
+    for (const listener of listeners) listener();
+  }
+
+  function changeSession(change: () => void) {
+    change();
+    notify();
+  }
+
+  const keptSession = {
+    getItem: storedSession,
+    setItem: (key: string, session: string) =>
+      changeSession(() => window.localStorage.setItem(key, session)),
+    removeItem: (key: string) =>
+      changeSession(() => window.localStorage.removeItem(key)),
+  };
+
+  const trialSession = {
+    getItem: (key: string) => trial.get(key) ?? null,
+    setItem: (key: string, session: string) => {
+      trial.set(key, session);
+    },
+    removeItem: (key: string) => {
+      trial.delete(key);
+    },
+  };
+
+  function connectedClient(): SupabaseClient | null {
+    if (!url || !publishableKey) return null;
+    connected ??= createClient(url, publishableKey, {
+      auth: {
+        storageKey: SESSION_KEY,
+        storage: keptSession,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: { fetch: answerOfSupabase },
+    });
+    return connected;
+  }
+
   return {
     authenticate: async (email, password) => {
       if (!url || !publishableKey) {
         throw new AccountSignInError("not-configured");
       }
-      client ??= createClient(url, publishableKey, {
+      signingIn ??= createClient(url, publishableKey, {
         auth: {
-          persistSession: false,
+          storageKey: TRIAL_KEY,
+          storage: trialSession,
           autoRefreshToken: false,
           detectSessionInUrl: false,
         },
       });
-      const { data, error } = await client.auth.signInWithPassword({
+      const { data, error } = await signingIn.auth.signInWithPassword({
         email,
         password,
       });
@@ -44,17 +120,30 @@ export function connectSupabase({
       }
       return { accountId: data.user.id, email: data.user.email ?? email };
     },
-    keepSession: () => {
-      throw new Error("not implemented");
+    keepSession: async (accountId) => {
+      const session = trial.get(TRIAL_KEY);
+      if (!session || accountOf(session) !== accountId) {
+        throw new AccountSignInError("other-account");
+      }
+      keptSession.setItem(SESSION_KEY, session);
+      trial.delete(TRIAL_KEY);
     },
-    isConnected: () => {
-      throw new Error("not implemented");
+    isConnected: () => storedSession() !== null,
+    accountId: async () => {
+      if (storedSession() === null) return null;
+      const answer = await connectedClient()?.auth.getSession();
+      return answer?.data.session?.user.id ?? null;
     },
-    accountId: () => {
-      throw new Error("not implemented");
-    },
-    subscribe: () => {
-      throw new Error("not implemented");
+    subscribe: (listener) => {
+      const hearOtherTabs = ({ key }: StorageEvent) => {
+        if (key === SESSION_KEY || key === null) listener();
+      };
+      listeners.add(listener);
+      window.addEventListener("storage", hearOtherTabs);
+      return () => {
+        listeners.delete(listener);
+        window.removeEventListener("storage", hearOtherTabs);
+      };
     },
   };
 }

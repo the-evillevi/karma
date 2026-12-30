@@ -14,6 +14,7 @@ const ADMIN_ONLY: Permission[] = [
   "configure-tables",
   "reprint",
   "review-conflicts",
+  "connect-device",
 ];
 
 describe("EVL-118 [A] Matriz de permisos", () => {
