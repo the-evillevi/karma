@@ -7,3 +7,7 @@ dist-preview
 # Playwright
 playwright-report/
 test-results/
+
+# Supabase running on this computer
+supabase/.branches/
+supabase/.temp/

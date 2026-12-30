@@ -6,24 +6,28 @@ import type { CommandBatch } from "../../src/domain/journal.ts";
 
 function required(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is missing: start Supabase first`);
+  if (!value)
+    throw new Error(
+      `${name} is missing: run supabase start and save its status first`,
+    );
   return value;
 }
 
-const url = required("LOCAL_API_URL");
-const publishableKey = required("LOCAL_ANON_KEY");
+export const url = required("API_URL");
+export const publishableKey = required("ANON_KEY");
 const withoutStorage = {
   auth: { persistSession: false, autoRefreshToken: false },
 };
-const owner = createClient(
-  url,
-  required("LOCAL_SERVICE_ROLE_KEY"),
-  withoutStorage,
-);
+const owner = createClient(url, required("SERVICE_ROLE_KEY"), withoutStorage);
 
-export const database = postgres(required("LOCAL_DB_URL"));
+export const database = postgres(required("DB_URL"));
 
-export type TestAccount = { id: string; client: SupabaseClient };
+export type TestAccount = {
+  id: string;
+  email: string;
+  password: string;
+  client: SupabaseClient;
+};
 
 export function withoutSession(): SupabaseClient {
   return createClient(url, publishableKey, withoutStorage);
@@ -42,7 +46,7 @@ export async function newAccount(): Promise<TestAccount> {
   const client = withoutSession();
   const { error } = await client.auth.signInWithPassword(credentials);
   if (error) throw error;
-  return { id: created.data.user.id, client };
+  return { ...credentials, id: created.data.user.id, client };
 }
 
 export async function push(client: SupabaseClient, batch: CommandBatch) {
