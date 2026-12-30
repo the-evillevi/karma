@@ -86,6 +86,8 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "unknown-user": "No se encontró el usuario.",
   "last-admin": "Debe quedar al menos un Admin activo.",
   "admin-registered": "Este dispositivo ya tiene un Admin. Entra con tu PIN.",
+  "unknown-review": "No se encontró la operación en revisión.",
+  "already-reviewed": "Esto ya se marcó como revisado.",
 };
 
 const DRAFT_CONFLICTS: Record<DraftConflict, string> = {

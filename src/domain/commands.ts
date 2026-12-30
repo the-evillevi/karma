@@ -63,7 +63,9 @@ export type CommandRejection =
   | "duplicate-user"
   | "unknown-user"
   | "last-admin"
-  | "admin-registered";
+  | "admin-registered"
+  | "unknown-review"
+  | "already-reviewed";
 
 export class CommandRejectedError extends Error {
   readonly reason: CommandRejection;

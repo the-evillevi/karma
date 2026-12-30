@@ -6,6 +6,7 @@ export const ROUTES = [
   { path: "/cuentas", label: "Cuentas abiertas" },
   { path: "/cocina", label: "Cocina" },
   { path: "/ventas", label: "Ventas de hoy" },
+  { path: "/revision", label: "Requiere revisión" },
   { path: "/menu", label: "Menú" },
   { path: "/usuarios", label: "Usuarios" },
 ] as const;
@@ -13,6 +14,7 @@ export const ROUTES = [
 export type RoutePath = (typeof ROUTES)[number]["path"];
 
 export function mayOpen(role: string, path: RoutePath): boolean {
+  if (path === "/revision") return can(role, "review-conflicts");
   if (path === "/usuarios") return can(role, "manage-users");
   if (path === "/menu") {
     return can(role, "edit-menu") || can(role, "set-availability");

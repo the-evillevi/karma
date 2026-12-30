@@ -113,6 +113,7 @@ export type PosEvent =
       refundMethod: PaymentMethod;
       reason: string;
     }
+  | { type: "operation-reviewed"; operationId: string; reason: string }
   | { type: "tables-configured"; count: number }
   | { type: "product-updated"; productId: string; changes: ProductChanges }
   | { type: "product-created"; product: Product }
@@ -413,6 +414,20 @@ function applyEvents(
         }
         break;
       }
+      case "operation-reviewed":
+        next.held = next.held.map((operation) =>
+          operation.batch.commandId === event.operationId
+            ? {
+                ...operation,
+                review: operation.review ?? {
+                  at: snapshot.at,
+                  by: snapshot.actor,
+                  reason: event.reason,
+                },
+              }
+            : operation,
+        );
+        break;
       case "tables-configured":
         next.tableCount = event.count;
         break;

@@ -28,7 +28,7 @@ function requireCancelPermission(meta: CommandMeta): void {
   }
 }
 
-function requireReason(reason: string): string {
+export function requireReason(reason: string): string {
   const trimmed = reason.trim();
   if (trimmed === "") throw new CommandRejectedError("reason-required");
   return trimmed;

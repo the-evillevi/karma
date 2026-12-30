@@ -23,6 +23,7 @@ import {
   updateCategory,
   updateModifierOption,
 } from "./menu.ts";
+import { markReviewed } from "./reviews.ts";
 import { configureTables } from "./tables.ts";
 import { createUser, registerAdmin, updateUser } from "./users.ts";
 import {
@@ -69,6 +70,10 @@ const charge =
       },
       1600,
     );
+
+const beforeCharging = replay(
+  journalOf(emptyState(), [save("guardar-pagada", "pagada", [[latte, 2]])]),
+);
 
 const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) => configureTables(state, meta("mesas", admin), { count: 12 }),
@@ -123,6 +128,12 @@ const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) =>
     acknowledgeCancellation(state, meta("enterado", sofi, "10:46"), {
       comandaId: "comanda-cancelada",
+    }),
+  () => charge("cobro-tarde", "pagada", 0)(beforeCharging),
+  (state) =>
+    markReviewed(state, meta("revisar", admin, "10:50"), {
+      operationId: "cobro-tarde",
+      reason: "Se devolvió",
     }),
   (state) =>
     setProductPrice(
@@ -221,6 +232,7 @@ const EVERY_EVENT: Record<PosEvent["type"], true> = {
   "line-cancelled": true,
   "cancellation-acknowledged": true,
   "sale-voided": true,
+  "operation-reviewed": true,
   "tables-configured": true,
   "product-updated": true,
   "product-created": true,
@@ -335,6 +347,9 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       ["comanda-pagada", "queued", ["queued"], {}, undefined],
       ["comanda-cancelada", "cancelled", ["queued", "cancelled"], {}, "Sofi"],
     ]);
+    expect(
+      state.held.map(({ batch, review }) => [batch.commandId, review?.reason]),
+    ).toEqual([["cobro-tarde", "Se devolvió"]]);
     const menu = menuFor(catalog, state.menu);
     const priceOf = (id: string) =>
       menu.products.find((item) => item.id === id)?.priceCents;
