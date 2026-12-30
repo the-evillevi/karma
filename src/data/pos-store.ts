@@ -9,6 +9,9 @@ export interface JournalStorage {
   append(batch: CommandBatch): Promise<void>;
   subscribe(listener: BatchListener): () => void;
   exclusive<T>(task: () => Promise<T>): Promise<T>;
+  acknowledge(commandId: string): Promise<void>;
+  acknowledgedAmong(commandIds: readonly string[]): Promise<string[]>;
+  sendInTurn(task: () => Promise<void>): Promise<void>;
 }
 
 export class StorageWriteError extends Error {
@@ -39,6 +42,15 @@ export function createMemoryStorage(
         () => {},
       );
       return result;
+    },
+    acknowledge: async () => {
+      throw new Error("not implemented");
+    },
+    acknowledgedAmong: async () => {
+      throw new Error("not implemented");
+    },
+    sendInTurn: async () => {
+      throw new Error("not implemented");
     },
     load: async () => structuredClone(batches),
     count: async () => batches.length,
@@ -110,6 +122,18 @@ export class PosStore {
 
   pendingBatches(): CommandBatch[] {
     return structuredClone(this.batches);
+  }
+
+  hasPending(): boolean {
+    throw new Error("not implemented");
+  }
+
+  async acknowledge(_commandId: string): Promise<void> {
+    throw new Error("not implemented");
+  }
+
+  sendInTurn(_task: () => Promise<void>): Promise<void> {
+    throw new Error("not implemented");
   }
 
   async commit(batch: CommandBatch): Promise<void> {

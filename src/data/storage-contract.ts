@@ -217,5 +217,55 @@ export function describeJournalStorage(
       );
       await subject.cleanup();
     });
+
+    it("remembers what was acknowledged, also in another tab and after reopening", async () => {
+      const subject = await make();
+      const other = await subject.secondTab();
+      const asked = ["op-1", "op-2", "op-3"];
+      expect(await subject.storage.acknowledgedAmong(asked)).toEqual([]);
+      await subject.storage.acknowledge("op-1");
+      await other.acknowledge("op-3");
+      await other.acknowledge("op-3");
+      await eventually(async () =>
+        expect((await subject.storage.acknowledgedAmong(asked)).sort()).toEqual(
+          ["op-1", "op-3"],
+        ),
+      );
+      const reopened = await subject.reopen();
+      expect(await reopened.acknowledgedAmong(["op-2", "op-3"])).toEqual([
+        "op-3",
+      ]);
+      expect(await reopened.load()).toEqual([]);
+      await subject.cleanup();
+    });
+
+    it("lets only one tab send at a time, without making the other wait", async () => {
+      const subject = await make();
+      const other = await subject.secondTab();
+      const events: string[] = [];
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const first = subject.storage.sendInTurn(async () => {
+        events.push("first");
+        await gate;
+        throw new Error("first failed");
+      });
+      const failed = first.catch(() => events.push("first-failed"));
+      await vi.waitFor(() => expect(events).toEqual(["first"]));
+      await other.sendInTurn(async () => {
+        events.push("second");
+      });
+      await other.append(batchOf("op-1", "10:05"));
+      expect(events).toEqual(["first"]);
+      finish();
+      await failed;
+      await other.sendInTurn(async () => {
+        events.push("third");
+      });
+      expect(events).toEqual(["first", "first-failed", "third"]);
+      await subject.cleanup();
+    });
   });
 }

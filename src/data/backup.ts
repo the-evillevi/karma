@@ -19,6 +19,14 @@ export type BackupOptions = {
 export class Backup {
   constructor(private readonly options: BackupOptions) {}
 
+  start(): () => void {
+    throw new Error("not implemented");
+  }
+
+  send(): Promise<void> {
+    throw new Error("not implemented");
+  }
+
   async connect(accountId: string): Promise<void> {
     await this.options.business.keepSession(accountId);
     await this.register();

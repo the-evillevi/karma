@@ -202,6 +202,7 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
 
   it("[A] Un fallo de guardado no se reporta como éxito", async () => {
     const failing: JournalStorage = {
+      ...createMemoryStorage(),
       exclusive: (task) => task(),
       load: async () => [],
       count: async () => 0,

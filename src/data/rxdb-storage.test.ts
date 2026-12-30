@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { addRxPlugin } from "rxdb";
+import { addRxPlugin, createRxDatabase } from "rxdb";
 import { RxDBDevModePlugin } from "rxdb/plugins/dev-mode";
 import { getRxStorageMemory } from "rxdb/plugins/storage-memory";
 import { wrappedValidateAjvStorage } from "rxdb/plugins/validate-ajv";
@@ -20,7 +20,7 @@ import {
   meta,
   paidAccounts,
 } from "../domain/testing.ts";
-import { createRxdbStorage } from "./rxdb-storage.ts";
+import { batchesSchema as schema, createRxdbStorage } from "./rxdb-storage.ts";
 import type { RxdbJournalStorage } from "./rxdb-storage.ts";
 import { describeJournalStorage } from "./storage-contract.ts";
 
@@ -112,6 +112,31 @@ const charge =
       },
       1600,
     );
+
+describe("a device that already had Karma", () => {
+  it("[C] Se envía también lo capturado antes de este cambio", async () => {
+    const name = `antes${randomUUID().replaceAll("-", "")}`;
+    const storage = wrappedValidateAjvStorage({
+      storage: getRxStorageMemory(),
+    });
+    const batches = paidAccounts(2);
+    const previous = await createRxDatabase({ name, storage });
+    await previous.addCollections({ command_batches: { schema } });
+    for (const [seq, batch] of batches.entries()) {
+      const { commandId, at } = batch;
+      await previous.command_batches.insert({ commandId, seq, at, batch });
+    }
+    await previous.close();
+
+    const updated = await createRxdbStorage({ name, storage });
+    instances.add(updated);
+    const store = await PosStore.open(updated);
+    expect(store.pendingBatches()).toEqual(batches);
+    await store.acknowledge(batches[0].commandId);
+    expect(store.pendingBatches()).toEqual(batches.slice(1));
+    store.close();
+  });
+});
 
 describe("a tab that hears late what another tab saved", () => {
   it("cannot charge an account the other tab already charged", async () => {

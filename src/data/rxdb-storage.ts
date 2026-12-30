@@ -30,7 +30,7 @@ async function exclusive<T>(name: string, task: () => Promise<T>): Promise<T> {
   return result;
 }
 
-const schema: RxJsonSchema<BatchDocument> = {
+export const batchesSchema: RxJsonSchema<BatchDocument> = {
   version: 0,
   primaryKey: "commandId",
   type: "object",
@@ -60,7 +60,9 @@ export async function createRxdbStorage(options: {
     unknown
   >({ ...options, multiInstance: true });
   try {
-    await database.addCollections({ command_batches: { schema } });
+    await database.addCollections({
+      command_batches: { schema: batchesSchema },
+    });
   } catch (error) {
     await database.close();
     throw error;
@@ -73,6 +75,15 @@ export async function createRxdbStorage(options: {
   const everyBatch = collection.count().getPreparedQuery();
   const countStored = async () => (await stored.count(everyBatch)).count;
   return {
+    acknowledge: async () => {
+      throw new Error("not implemented");
+    },
+    acknowledgedAmong: async () => {
+      throw new Error("not implemented");
+    },
+    sendInTurn: async () => {
+      throw new Error("not implemented");
+    },
     exclusive: (task) => exclusive(options.name, task),
     load: async () => {
       const { documents } = await stored.query(everyBatchInOrder);
