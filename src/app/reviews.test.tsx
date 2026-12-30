@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import { voidSale } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
+import { sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
 import { emptyState, replay } from "../domain/journal.ts";
 import type { Actor, CommandBatch, PosState } from "../domain/journal.ts";
@@ -27,7 +28,9 @@ import {
   mesa,
   meta,
 } from "../domain/testing.ts";
+import type { JournalStorage } from "../data/pos-store.ts";
 import { App } from "./App.tsx";
+import { localIso } from "./clock.ts";
 import { VoidSaleDialog } from "./cancel/VoidSaleDialog.tsx";
 import { PILOT_USERS, renderApp, typePin, usersBatch } from "./testing.tsx";
 
@@ -133,7 +136,7 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
     const dialog = await openReviewDialog();
     expect(
       dialog.getByText(
-        "Devuelve $50.00 al cliente (Tarjeta manual) y anótalo en el motivo. No anules la venta: el primer pago es válido.",
+        "Pregunta a Luis si este cobro ya se devolvió. Si no, devuelve $50.00 al cliente (Tarjeta manual) y anótalo en el motivo. No anules la venta: el primer pago es válido.",
       ),
     ).toBeDefined();
     await userEvent.type(
@@ -197,6 +200,48 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
       ),
     ).toBeDefined();
   });
+
+  it.each([
+    [
+      "the sale is still paid",
+      false,
+      "Al anular se indicó devolver $50.00 (Efectivo), pero la venta sigue cobrada. Si ya se devolvieron, anúlala en Ventas de hoy sin entregar el dinero otra vez y anótalo en el motivo.",
+    ],
+    [
+      "the sale was already voided",
+      true,
+      "La venta ya estaba anulada. Revisa si se devolvieron $50.00 (Efectivo) dos veces y anótalo en el motivo.",
+    ],
+  ])(
+    "says what happened to the refund of a held void when %s",
+    async (_case, voidedFirst, advice) => {
+      const known = chargedTwice().slice(0, 3);
+      const annul = (id: string) => (state: PosState) =>
+        voidSale(state, meta(id, admin), {
+          orderId: "o-1",
+          refundMethod: "cash",
+          reason: "Se equivocó",
+        });
+      const send = (state: PosState) =>
+        sendComanda(state, meta("envio", luis), {
+          orderId: "o-1",
+          comandaId: "c-1",
+        });
+      const storage = createMemoryStorage([
+        ...known,
+        ...capturedOn("telefono", known, voidedFirst ? annul("uno") : send),
+        ...capturedOn("tablet", known, annul("dos")),
+      ]);
+      await renderApp(<App />, { as: "admin", storage });
+      goTo("#/revision");
+      await click(
+        await screen.findByRole("button", { name: "Marcar como revisado" }),
+      );
+      expect(
+        within(await screen.findByRole("dialog")).getByText(advice),
+      ).toBeDefined();
+    },
+  );
 
   it("[B] Marcar como revisado exige un motivo", async () => {
     const { store } = await renderApp(<App />, {
@@ -358,6 +403,69 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
 });
 
 describe("voiding a sale whose payment was replaced", () => {
+  it("does not reopen for a later payment of the same account", async () => {
+    const today = (id: string, actor: Actor) => ({
+      ...meta(id, actor),
+      at: localIso(new Date()),
+    });
+    const pay = (id: string) => (state: PosState) =>
+      closeSale(
+        state,
+        today(id, luis),
+        {
+          orderId: "o-1",
+          tipCents: 0,
+          payment: { method: "card", receivedCents: 11500 },
+        },
+        catalog.taxRateBps,
+      );
+    const start = chargedTwice().slice(0, 2);
+    const [first] = capturedOn("tablet", start, (state) => ({
+      ...pay("tarjeta")(state),
+    }));
+    const [edit] = capturedOn("telefono", start, (state) =>
+      saveOrder(state, today("latte", admin), {
+        orderId: "o-1",
+        header: mesa(3),
+        lines: linesOf([americano], [latte]),
+      }),
+    );
+    const reopened = [...start, edit, first];
+    const [second] = capturedOn("telefono", reopened, pay("efectivo"));
+
+    let stored = [...start, first];
+    let notify!: () => void;
+    const storage: JournalStorage = {
+      ...createMemoryStorage(),
+      load: async () => structuredClone(stored),
+      count: async () => stored.length,
+      subscribe: (listener) => {
+        notify = () => listener(second, -1);
+        return () => {};
+      },
+    };
+    const { store } = await renderApp(<App />, { as: "admin", storage });
+    goTo("#/ventas");
+    await click(screen.getByRole("button", { name: "Anular A-0001" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Anular venta",
+      }),
+    ).toBeDefined();
+
+    stored = reopened;
+    act(() => notify());
+    await waitFor(() =>
+      expect(store.getState().orders["o-1"].status).toBe("open"),
+    );
+    stored = [...reopened, second];
+    act(() => notify());
+    await waitFor(() =>
+      expect(store.getState().orders["o-1"].status).toBe("paid"),
+    );
+    expect(screen.queryByRole("button", { name: "Anular venta" })).toBeNull();
+  });
+
   it("asks to review the account instead of voiding the other payment", async () => {
     const known = chargedTwice();
     const paidBy = (charged: CommandBatch) =>

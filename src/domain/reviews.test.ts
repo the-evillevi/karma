@@ -29,6 +29,7 @@ import {
   received,
   rejectionOf,
   sofi,
+  teNegro,
 } from "./testing.ts";
 
 const ana = { userId: "u-ana", name: "Ana", role: "barra" as const };
@@ -119,6 +120,7 @@ describe("EVL-206 [B] Lista de lo que requiere revisión", () => {
           situation: "already-paid",
           returned: null,
         },
+        refund: null,
       },
     ]);
   });
@@ -462,6 +464,29 @@ describe("both versions of each kind of operation", () => {
     expect(only(state)).toMatchObject({
       account: "A-0001 · Mesa 5",
       held: { notes: ["Mesa 3", "Tarjeta manual"] },
+    });
+  });
+});
+
+describe("an account that keeps changing after the conflict", () => {
+  it("shows where the account is now next to what was kept then", () => {
+    const known = open();
+    const server = [
+      ...known,
+      ...capturedOn("tablet", known, save("brownie", [americano], [brownie])),
+      ...capturedOn("telefono", known, save("latte", [americano], [latte])),
+    ];
+    const moved = replay([
+      ...server,
+      ...capturedOn(
+        "tablet",
+        server,
+        saveAs("mover", mesa(5), [americano], [brownie], [teNegro]),
+      ),
+    ]);
+    expect(reviewsOf(moved)[0].applied).toMatchObject({
+      notes: ["Cuenta abierta", "Mesa 3", "Ahora: Mesa 5 · $133.00"],
+      totalCents: 8800,
     });
   });
 });

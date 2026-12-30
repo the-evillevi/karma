@@ -62,11 +62,17 @@ const advance =
     advancePreparation(state, meta(id, sofi, time), { comandaId, to });
 
 const charge =
-  (id: string, method: PaymentMethod, receivedCents: number, actor = luis) =>
+  (
+    id: string,
+    method: PaymentMethod,
+    receivedCents: number,
+    actor = luis,
+    time = "10:30",
+  ) =>
   (state: PosState): CommandBatch =>
     closeSale(
       state,
-      meta(id, actor, "10:30"),
+      meta(id, actor, time),
       { orderId: "o-1", tipCents: 0, payment: { method, receivedCents } },
       catalog.taxRateBps,
     );
@@ -177,6 +183,26 @@ describe("EVL-206 [A] Detectar el conflicto y conservar las dos versiones", () =
         },
       ]);
     }
+  });
+
+  it("keeps the charge the server received first, whatever the clocks say", () => {
+    const known = withAmericano();
+    const early = capturedOn(
+      "tablet",
+      known,
+      charge("temprano", "card", 5000, luis, "10:20"),
+    );
+    const late = capturedOn(
+      "telefono",
+      known,
+      charge("tarde", "cash", 5000, ana, "10:40"),
+    );
+    const lateFirst = replay([...known, ...late, ...early]);
+    expect(lateFirst.orders["o-1"].sale?.paymentId).toBe("tarde");
+    expect(heldIds(lateFirst)).toEqual(["temprano"]);
+    const earlyFirst = replay([...known, ...early, ...late]);
+    expect(earlyFirst.orders["o-1"].sale?.paymentId).toBe("temprano");
+    expect(heldIds(earlyFirst)).toEqual(["tarde"]);
   });
 
   it("holds a charge on an account that is already paid, whatever it was based on", () => {
@@ -568,6 +594,22 @@ describe("comandas that two devices moved at the same time", () => {
     const state = replay([...cancelled, old]);
     expect(state.comandas["c-1"].acknowledged?.by.name).toBe("Sofi");
     expect(pendingReviews(state)).toEqual([]);
+  });
+
+  it("refuses to acknowledge a cancellation other than the one on screen", () => {
+    const state = replay([
+      ...sent(),
+      ...capturedOn("tablet", sent(), cancelAll),
+    ]);
+    const attempt = (cancellationId: string) =>
+      rejectionOf(() =>
+        acknowledgeCancellation(state, meta("visto", sofi), {
+          comandaId: "c-1",
+          cancellationId,
+        }),
+      );
+    expect(attempt("otra")).toBe("cancellation-changed");
+    expect(attempt("cancelar")).toBe("not rejected");
   });
 
   it("keeps the first acknowledgement", () => {
