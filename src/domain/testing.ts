@@ -4,7 +4,7 @@ import type { Catalog, Product } from "./catalog.ts";
 import { closeSale } from "./checkout.ts";
 import { sendComanda } from "./comanda.ts";
 import { saveOrder } from "./commands.ts";
-import { applyBatch, emptyState } from "./journal.ts";
+import { applyBatch, emptyState, replay } from "./journal.ts";
 import type {
   Actor,
   CommandBatch,
@@ -26,6 +26,7 @@ export function product(sku: string): Product {
 export const americano = product("52000822146");
 export const latte = product("52000822148");
 export const brownie = product("52000822189");
+export const teNegro = product("52000822180");
 
 export const amareto: LineModifier = {
   groupId: "shot",
@@ -128,6 +129,21 @@ export function journalOf(
     state = applyBatch(state, batch);
     return batch;
   });
+}
+
+export function capturedOn(
+  deviceId: string,
+  known: readonly CommandBatch[],
+  ...steps: ((state: PosState) => CommandBatch)[]
+): CommandBatch[] {
+  return journalOf(
+    replay(known),
+    steps.map((step) => (state) => ({ ...step(state), deviceId })),
+  );
+}
+
+export function received(batches: readonly CommandBatch[]): CommandBatch[] {
+  return JSON.parse(JSON.stringify(batches)) as CommandBatch[];
 }
 
 export function paidAccounts(count: number): CommandBatch[] {

@@ -174,7 +174,11 @@ export type Comanda = {
   updatedAt: string;
 };
 
-export type StatusEntry = { status: PreparationStatus; at: string };
+export type StatusEntry = {
+  status: PreparationStatus;
+  at: string;
+  late?: true;
+};
 
 export type PosState = {
   orders: Record<string, Order>;
