@@ -27,7 +27,7 @@ export function App() {
 
   if (problem) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 text-center text-foreground">
+      <main className="flex min-h-app flex-col items-center justify-center gap-4 bg-background p-6 text-center text-foreground">
         <h1 className="text-xl font-medium">
           Esta pantalla quedó desactualizada
         </h1>
@@ -47,7 +47,7 @@ export function App() {
   const shown = mayOpen(user.role, route) ? route : "/";
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div className="flex h-app flex-col bg-background text-foreground">
       <header className="sticky top-0 z-40 flex min-h-[var(--app-header-height)] items-center gap-2 border-b border-border bg-card px-3 sm:gap-4 sm:px-4">
         <a
           href={hrefFor("/")}

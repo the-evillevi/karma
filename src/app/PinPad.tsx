@@ -28,7 +28,7 @@ export function PinPad({
   children?: ReactNode;
 }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-background p-6 text-foreground">
+    <main className="flex min-h-app flex-col items-center justify-center gap-8 bg-background p-6 text-foreground">
       <div
         aria-live="polite"
         className="flex flex-col items-center gap-2 text-center"

@@ -3,20 +3,36 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "path";
 import { VitePWA } from "vite-plugin-pwa";
+import { isPreviewBuild, requireSettings } from "./src/build/environment.ts";
+import { requireNoSecretKeys } from "./src/build/secret-keys.ts";
 
 // index.html is the app (src/app). The kitchen view is its `#/cocina` route.
 // prototype.html and prototype-comanda.html keep the original prototype
 // runnable as a visual and behavioural reference; it is not extended.
-const missing = ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"].filter(
-  (name) => !process.env[name],
-);
-if (process.env.CF_PAGES && missing.length > 0) {
-  throw new Error(
-    `Nobody could sign in to this build. Set ${missing.join(" and ")} in Cloudflare Pages.`,
-  );
+requireSettings(process.env);
+
+function refuseSecretKeys() {
+  let folder;
+  return {
+    name: "karma-refuse-secret-keys",
+    apply: "build",
+    configResolved({ root, build }) {
+      folder = resolve(root, build.outDir);
+    },
+    closeBundle: {
+      order: "post",
+      sequential: true,
+      handler: () => requireNoSecretKeys(folder),
+    },
+  };
 }
 
 export default defineConfig({
+  define: {
+    "import.meta.env.KARMA_PREVIEW": JSON.stringify(
+      isPreviewBuild(process.env),
+    ),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -52,6 +68,7 @@ export default defineConfig({
         navigateFallback: "/index.html",
       },
     }),
+    refuseSecretKeys(),
   ],
   test: {
     include: ["src/**/*.test.{ts,tsx,js,jsx}"],

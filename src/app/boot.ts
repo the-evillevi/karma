@@ -4,6 +4,8 @@ import { PosStore } from "../data/pos-store.ts";
 import { createRxdbStorage } from "../data/rxdb-storage.ts";
 import { supabaseAuthenticate } from "../data/supabase-auth.ts";
 
+export const isPreview = import.meta.env.KARMA_PREVIEW;
+
 export function businessSignIn(): Authenticate {
   return supabaseAuthenticate({
     url: import.meta.env.VITE_SUPABASE_URL,

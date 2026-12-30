@@ -96,6 +96,14 @@
   font-style: italic;
 }
 
+@utility h-app {
+  height: calc(100dvh - var(--preview-notice-offset, 0px));
+}
+
+@utility min-h-app {
+  min-height: calc(100dvh - var(--preview-notice-offset, 0px));
+}
+
 /* Global CSS ported from the two original style blocks of the DC artifacts.
    Shared resets + keyframes here; body background differs per page and is set
    via the body class (.pos / .comanda) so the two entries don't collide. */
