@@ -227,6 +227,19 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     }
   });
 
+  it("does not wait forever to renew the session", async () => {
+    supabase({ refresh: unreachable });
+    await connectedDevice();
+    expireSession();
+    const limited: boolean[] = [];
+    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+      limited.push(init?.signal instanceof AbortSignal);
+      return answer(400, { error_code: "refresh_token_not_found", msg: "no" });
+    });
+    await connectSupabase(config).accountId();
+    expect(limited).toEqual([true]);
+  });
+
   it("hears a session kept by another tab", async () => {
     supabase({ refresh: unreachable });
     const connection = connectSupabase(config);

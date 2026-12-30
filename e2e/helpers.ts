@@ -15,6 +15,13 @@ export async function signInBusiness(
   { email, password } = BUSINESS,
 ): Promise<void> {
   await fakeSupabase(page.context());
+  await fillAccount(page, { email, password });
+}
+
+export async function fillAccount(
+  page: Page,
+  { email, password } = BUSINESS,
+): Promise<void> {
   await page.getByLabel("Correo").fill(email);
   await page.getByLabel("Contraseña").fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

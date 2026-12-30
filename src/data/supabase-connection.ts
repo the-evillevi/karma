@@ -52,9 +52,13 @@ function unexpectedAnswer(answer: string): Error {
 const TOO_MANY_REQUESTS = 429;
 
 async function answerOfSupabase(
-  ...request: Parameters<typeof fetch>
+  input: RequestInfo | URL,
+  init?: RequestInit,
 ): Promise<Response> {
-  const response = await fetch(...request);
+  const response = await fetch(input, {
+    ...init,
+    signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
+  });
   const type = response.headers.get("content-type") ?? "";
   const refused = !response.ok && type.includes("json");
   if (response.ok || (refused && response.status !== TOO_MANY_REQUESTS)) {
@@ -116,9 +120,7 @@ export function connectSupabase({
   async function call(name: string, input: object): Promise<string> {
     const client = connectedClient();
     if (!client) throw new AccountSignInError("not-configured");
-    const { data, error } = await client
-      .rpc(name, input)
-      .abortSignal(AbortSignal.timeout(ANSWER_LIMIT_MS));
+    const { data, error } = await client.rpc(name, input);
     if (error) throw error;
     return String(data);
   }
