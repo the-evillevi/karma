@@ -12,6 +12,7 @@ import { ReasonDialog } from "./ReasonDialog.tsx";
 type VoidSaleDialogProps = {
   order: Order;
   sale: ClosedSale;
+  openedPaymentId: string;
   returnFocus: HTMLElement;
   onClose: () => void;
 };
@@ -34,11 +35,11 @@ function consequence(sale: ClosedSale): string {
 export function VoidSaleDialog({
   order,
   sale,
+  openedPaymentId,
   returnFocus,
   onClose,
 }: VoidSaleDialogProps) {
   const [refundMethod, setRefundMethod] = useState(sale.settlement.method);
-  const [openedPaymentId] = useState(sale.paymentId);
   const [reason, setReason] = useState("");
   const { failure, busy, save, clearFailure } = useGuardedSave(onClose);
 

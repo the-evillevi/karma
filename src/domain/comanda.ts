@@ -115,7 +115,7 @@ function isFinished(status: PreparationStatus): boolean {
 export function acknowledgeCancellation(
   state: PosState,
   meta: CommandMeta,
-  input: { comandaId: string },
+  input: { comandaId: string; cancellationId?: string | null },
 ): CommandBatch {
   if (!can(meta.actor.role, "send-comanda")) {
     throw new CommandRejectedError("not-allowed", "send-comanda");
@@ -129,6 +129,12 @@ export function acknowledgeCancellation(
   }
   if (comanda.acknowledged) {
     throw new CommandRejectedError("already-acknowledged");
+  }
+  if (
+    input.cancellationId !== undefined &&
+    input.cancellationId !== comanda.cancellationId
+  ) {
+    throw new CommandRejectedError("cancellation-changed");
   }
   return {
     ...meta,

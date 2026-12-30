@@ -36,6 +36,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<{
     orderId: string;
+    paymentId: string;
     returnFocus: HTMLElement;
   } | null>(null);
   const voidingOrder = voiding ? state.orders[voiding.orderId] : undefined;
@@ -126,6 +127,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
                       onClick={(event) =>
                         setVoiding({
                           orderId: order.orderId,
+                          paymentId: sale.paymentId,
                           returnFocus: event.currentTarget,
                         })
                       }
@@ -182,6 +184,7 @@ export function Sales({ today = localIso().slice(0, 10) }: { today?: string }) {
         <VoidSaleDialog
           order={voidingOrder}
           sale={voidingOrder.sale}
+          openedPaymentId={voiding.paymentId}
           returnFocus={voiding.returnFocus}
           onClose={() => setVoiding(null)}
         />

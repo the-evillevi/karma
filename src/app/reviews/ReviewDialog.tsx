@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PAYMENT_METHOD_LABELS } from "../../domain/checkout.ts";
 import { formatMXN } from "../../domain/money.ts";
 import { markReviewed } from "../../domain/reviews.ts";
-import type { HeldPayment, Review } from "../../domain/reviews.ts";
+import type { HeldPayment, HeldRefund, Review } from "../../domain/reviews.ts";
 import { ReasonDialog } from "../cancel/ReasonDialog.tsx";
 import { useGuardedSave } from "../menu/ProductDialogs.tsx";
 
@@ -24,7 +24,19 @@ function alreadyReturned({
     : done;
 }
 
-function consequence({ payment }: Review): string {
+function refundToCheck({
+  amountCents,
+  method,
+  saleStillPaid,
+}: HeldRefund): string {
+  const refund = `${formatMXN(amountCents)} (${PAYMENT_METHOD_LABELS[method]})`;
+  return saleStillPaid
+    ? `Al anular se indicó devolver ${refund}, pero la venta sigue cobrada. Si ya se devolvieron, anúlala en Ventas de hoy sin entregar el dinero otra vez y anótalo en el motivo.`
+    : `La venta ya estaba anulada. Revisa si se devolvieron ${refund} dos veces y anótalo en el motivo.`;
+}
+
+function consequence({ payment, refund, by }: Review): string {
+  if (refund) return refundToCheck(refund);
   if (!payment) {
     return "Sale de la lista, pero la operación no se aplica y la cuenta no cambia. Escribe en el motivo qué hiciste.";
   }
@@ -33,7 +45,7 @@ function consequence({ payment }: Review): string {
   const method = PAYMENT_METHOD_LABELS[payment.method];
   switch (payment.situation) {
     case "already-paid":
-      return `Devuelve ${amount} al cliente (${method}) y anótalo en el motivo. No anules la venta: el primer pago es válido.`;
+      return `Pregunta a ${by} si este cobro ya se devolvió. Si no, devuelve ${amount} al cliente (${method}) y anótalo en el motivo. No anules la venta: el primer pago es válido.`;
     case "paid-later":
       return `La cuenta se cobró después. Si el cliente pagó dos veces, devuelve ${amount} (${method}) y anótalo en el motivo.`;
     case "open":

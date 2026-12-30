@@ -408,21 +408,19 @@ describe("voiding a sale whose payment was replaced", () => {
       ...meta(id, actor),
       at: localIso(new Date()),
     });
-    const pay = (id: string) => (state: PosState) =>
+    const pay = (id: string, receivedCents: number) => (state: PosState) =>
       closeSale(
         state,
         today(id, luis),
         {
           orderId: "o-1",
           tipCents: 0,
-          payment: { method: "card", receivedCents: 11500 },
+          payment: { method: "card", receivedCents },
         },
         catalog.taxRateBps,
       );
     const start = chargedTwice().slice(0, 2);
-    const [first] = capturedOn("tablet", start, (state) => ({
-      ...pay("tarjeta")(state),
-    }));
+    const [first] = capturedOn("tablet", start, pay("tarjeta", 5000));
     const [edit] = capturedOn("telefono", start, (state) =>
       saveOrder(state, today("latte", admin), {
         orderId: "o-1",
@@ -431,7 +429,7 @@ describe("voiding a sale whose payment was replaced", () => {
       }),
     );
     const reopened = [...start, edit, first];
-    const [second] = capturedOn("telefono", reopened, pay("efectivo"));
+    const [second] = capturedOn("telefono", reopened, pay("efectivo", 11500));
 
     let stored = [...start, first];
     let notify!: () => void;
@@ -480,6 +478,7 @@ describe("voiding a sale whose payment was replaced", () => {
             <VoidSaleDialog
               order={order}
               sale={order.sale}
+              openedPaymentId="tarjeta"
               returnFocus={document.body}
               onClose={() => {}}
             />

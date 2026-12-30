@@ -34,6 +34,7 @@ export type CommandRejection =
   | "comanda-cancelled"
   | "comanda-not-cancelled"
   | "already-acknowledged"
+  | "cancellation-changed"
   | "invalid-preparation-step"
   | "pending-balance"
   | "invalid-tip"

@@ -53,6 +53,12 @@ export type HeldPayment = {
   } | null;
 };
 
+export type HeldRefund = {
+  amountCents: number;
+  method: PaymentMethod;
+  saleStillPaid: boolean;
+};
+
 export type Review = {
   operationId: string;
   account: string;
@@ -62,6 +68,7 @@ export type Review = {
   applied: Version | null;
   held: Version;
   payment: HeldPayment | null;
+  refund: HeldRefund | null;
 };
 
 export type ChargeUnderReview = {
@@ -115,6 +122,21 @@ function currentAccount(state: PosState, account: Order): Order {
   return state.orders[account.orderId];
 }
 
+function accountCents({ sale, lines }: Order): number {
+  return sale?.settlement.netCents ?? totalOf(lines);
+}
+
+function changesSince(then: Order, now: Order): string[] {
+  const describe = (account: Order) => [
+    headerLabel(account.header),
+    formatMXN(accountCents(account)),
+    situationOf(account),
+  ];
+  const before = describe(then);
+  const changes = describe(now).filter((fact, index) => fact !== before[index]);
+  return changes.length > 0 ? [`Ahora: ${changes.join(" · ")}`] : [];
+}
+
 function appliedVersion(
   state: PosState,
   account: Order,
@@ -122,14 +144,12 @@ function appliedVersion(
 ): Version {
   const showsKitchen = events.some(({ type }) => type === "comanda-sent");
   const showsHeader = events.some(({ type }) => type === "order-saved");
-  const then = situationOf(account);
-  const now = situationOf(currentAccount(state, account));
   return {
     notes: [
-      then,
+      situationOf(account),
       ...tipNote(account.sale?.tipCents ?? 0),
       ...(showsHeader ? headerNotes(account.header) : []),
-      ...(now === then ? [] : [`Ahora: ${now}`]),
+      ...changesSince(account, currentAccount(state, account)),
     ],
     lines: account.lines.map((line) => {
       const captured = capturedLine(line);
@@ -141,7 +161,7 @@ function appliedVersion(
         detail: [captured.detail, inKitchen].filter(Boolean).join(" · "),
       };
     }),
-    totalCents: account.sale?.settlement.netCents ?? totalOf(account.lines),
+    totalCents: accountCents(account),
   };
 }
 
@@ -310,6 +330,19 @@ function heldPayment(
   };
 }
 
+function heldRefund(
+  state: PosState,
+  { account, batch }: HeldOperation,
+): HeldRefund | null {
+  const voided = batch.events.find((event) => event.type === "sale-voided");
+  if (!voided || account?.sale?.paymentId !== voided.paymentId) return null;
+  return {
+    amountCents: voided.amountCents,
+    method: voided.refundMethod,
+    saleStillPaid: currentAccount(state, account).status === "paid",
+  };
+}
+
 export function describeReview(
   state: PosState,
   operation: HeldOperation,
@@ -334,6 +367,7 @@ export function describeReview(
         parts.flatMap(({ held }) => held.totalCents ?? []).at(-1) ?? null,
     },
     payment: heldPayment(state, operation),
+    refund: heldRefund(state, operation),
   };
 }
 
