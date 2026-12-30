@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import type { Account, Authenticate } from "../data/business-account.ts";
+import type {
+  Account,
+  Authenticate,
+  BusinessConnection,
+} from "../data/business-account.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import type { Role, User } from "../domain/access.ts";
@@ -80,11 +84,37 @@ async function storeUsers(storage: JournalStorage, users: readonly User[]) {
   await storage.append({ commandId, ...rest });
 }
 
+export function fakeConnection(
+  authenticate: Authenticate = async () => carlos,
+  keptAccount: string | null = carlos.accountId,
+): BusinessConnection & { closeSession: () => void } {
+  let kept = keptAccount;
+  const listeners = new Set<() => void>();
+  function change(accountId: string | null) {
+    kept = accountId;
+    for (const listener of listeners) listener();
+  }
+  return {
+    authenticate,
+    keepSession: async (accountId) => change(accountId),
+    isConnected: () => kept !== null,
+    accountId: async () => kept,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    closeSession: () => change(null),
+  };
+}
+
 type RenderAppOptions = {
   as?: Role;
   storage?: JournalStorage;
   users?: readonly User[];
   authenticate?: Authenticate;
+  business?: BusinessConnection;
 };
 
 export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
@@ -95,7 +125,7 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const view = render(
     <AppProvider
       store={store}
-      authenticate={options.authenticate ?? (async () => carlos)}
+      business={options.business ?? fakeConnection(options.authenticate)}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

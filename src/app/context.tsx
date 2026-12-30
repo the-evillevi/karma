@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { AccountSignInError } from "../data/business-account.ts";
-import type { Account, Authenticate } from "../data/business-account.ts";
+import type { Account, BusinessConnection } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
 import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
@@ -34,7 +34,7 @@ import { newId } from "./ids.ts";
 
 type AppContextValue = {
   store: PosStore;
-  authenticate: Authenticate;
+  business: BusinessConnection;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
@@ -76,14 +76,14 @@ function commandMeta({ userId, name, role }: Actor): CommandMeta {
 
 type AppProviderProps = {
   store: PosStore;
-  authenticate: Authenticate;
+  business: BusinessConnection;
   initialUserId?: string;
   children: ReactNode;
 };
 
 export function AppProvider({
   store,
-  authenticate,
+  business,
   initialUserId,
   children,
 }: AppProviderProps) {
@@ -150,7 +150,7 @@ export function AppProvider({
   const value = useMemo(
     () => ({
       store,
-      authenticate,
+      business,
       user,
       problem,
       signIn,
@@ -158,16 +158,7 @@ export function AppProvider({
       resetPin,
       signOut,
     }),
-    [
-      store,
-      authenticate,
-      user,
-      problem,
-      signIn,
-      createAdmin,
-      resetPin,
-      signOut,
-    ],
+    [store, business, user, problem, signIn, createAdmin, resetPin, signOut],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -191,7 +182,8 @@ export function useSession() {
 }
 
 export function useBusinessAccount() {
-  const { store, authenticate } = useApp();
+  const { store, business } = useApp();
+  const { authenticate } = business;
   const confirmOwner = useCallback(
     async (email: string, password: string) => {
       const confirmed = await authenticate(email, password);

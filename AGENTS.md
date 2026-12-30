@@ -31,22 +31,24 @@ If a scenario is ambiguous or missing, stop and ask; don't invent behavior. Only
 5. Refactor while green, then move to the next scenario.
 6. `pnpm check` before opening the PR.
 
-| Command            | Use                                                          |
-| ------------------ | ------------------------------------------------------------ |
-| `pnpm test:domain` | Fast inner loop (pure domain tests, about a second)          |
-| `pnpm test`        | All tests                                                    |
-| `pnpm check`       | Full gate: format, lint, types, tests, build. CI runs this.  |
-| `pnpm test:e2e`    | Real-browser flows (Playwright) against the production build |
+| Command              | Use                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm test:domain`   | Fast inner loop (pure domain tests, about a second)                                |
+| `pnpm test`          | All tests                                                                          |
+| `pnpm check`         | Full gate: format, lint, types, tests, build. CI runs this.                        |
+| `pnpm test:e2e`      | Real-browser flows (Playwright) against the production build                       |
+| `pnpm test:supabase` | Permissions and sends against a real Postgres. CI runs this after `supabase start` |
 
 ## Code layout
 
-Three layers. Each one is tested on its own, and rules live only in the first.
+Three layers and the server. Each one is tested on its own, and rules live only in the first.
 
 | Layer  | Path          | What goes here                                                                                                                         | Tests                                                  |
 | ------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | Domain | `src/domain/` | Pure TypeScript: money, catalog, order lines, payments, the journal and its commands. No React, no I/O, no clock, no randomness.       | `*.test.ts` next to the code, node environment         |
 | Data   | `src/data/`   | `PosStore` (journal + replayed state) and its storage: RxDB over IndexedDB in the browser, memory in tests.                            | `storage-contract.ts` runs against every storage       |
 | App    | `src/app/`    | Screens in TSX built from `src/components/ui/` and `DESIGN.md`. Screens call domain functions; they hold no price or permission logic. | Testing Library per screen (`*.test.tsx`), plus `e2e/` |
+| Server | `supabase/`   | The tables, their permissions and the functions devices call, as SQL migrations. Levi applies them by hand, in the test project first. | `supabase/tests/`, against a local Supabase in CI      |
 
 Read `src/domain/journal.ts` and `src/data/pos-store.ts` before changing the journal, a command or the store. Use `PosStore.run` for anything that depends on the current state; `commit` does not re-check the rules.
 

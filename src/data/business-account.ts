@@ -21,3 +21,11 @@ export type Authenticate = (
   email: string,
   password: string,
 ) => Promise<Account>;
+
+export interface BusinessConnection {
+  authenticate: Authenticate;
+  keepSession(accountId: string): Promise<void>;
+  isConnected(): boolean;
+  accountId(): Promise<string | null>;
+  subscribe(listener: () => void): () => void;
+}
