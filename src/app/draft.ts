@@ -1,12 +1,12 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { sameContent } from "../domain/commands.ts";
 import type { Order, OrderHeader } from "../domain/journal.ts";
-import { trimCustomer } from "../domain/order-header.ts";
 import { changeQuantity, isEmptyWithout } from "../domain/order.ts";
 import type { OrderLine } from "../domain/order.ts";
 
 export type Draft = {
   orderId: string | null;
-  baseVersion: number | null;
+  baseVersion: string | null;
   header: OrderHeader;
   lines: OrderLine[];
 };
@@ -37,8 +37,17 @@ function isDraft(value: unknown): value is Draft {
     value.header !== null &&
     "orderId" in value &&
     "baseVersion" in value &&
-    (value.baseVersion === null || typeof value.baseVersion === "number")
+    (value.baseVersion === null || typeof value.baseVersion === "string")
   );
+}
+
+function withBaseOfPreviousVersion(value: unknown): unknown {
+  return typeof value === "object" &&
+    value !== null &&
+    "baseVersion" in value &&
+    typeof value.baseVersion === "number"
+    ? { ...value, baseVersion: String(value.baseVersion) }
+    : value;
 }
 
 let cached: Draft | null = null;
@@ -67,7 +76,8 @@ function takeOverOrderOfPreviousVersion(): string | null {
 function parseDraft(text: string | null): Draft {
   try {
     const parsed: unknown = text ? JSON.parse(text) : null;
-    return isDraft(parsed) ? parsed : EMPTY_DRAFT;
+    const current = withBaseOfPreviousVersion(parsed);
+    return isDraft(current) ? current : EMPTY_DRAFT;
   } catch {
     return EMPTY_DRAFT;
   }
@@ -118,9 +128,7 @@ function keepAcrossReloadsIfStorageAllows(text: string): void {
 }
 
 function hasUnsavedChanges(draft: Draft, order: Order): boolean {
-  const content = ({ header, lines }: Draft | Order) =>
-    JSON.stringify([trimCustomer(header), lines]);
-  return content(draft) !== content(order);
+  return !sameContent(draft, order);
 }
 
 export type DraftConflict =

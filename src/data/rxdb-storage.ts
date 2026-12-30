@@ -97,7 +97,10 @@ export async function createRxdbStorage(options: {
     subscribe: (listener) => {
       const subscription = collection.$.subscribe((event) => {
         if (event.operation === "INSERT")
-          listener(structuredClone(event.documentData.batch));
+          listener(
+            structuredClone(event.documentData.batch),
+            event.documentData.seq,
+          );
       });
       return () => subscription.unsubscribe();
     },

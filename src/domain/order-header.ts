@@ -40,6 +40,10 @@ export function trimCustomer(header: OrderHeader): OrderHeader {
   };
 }
 
+export function tableOf({ type, table }: OrderHeader): number | null {
+  return type === "mesa" ? table : null;
+}
+
 export function headerLabel(header: OrderHeader): string {
   if (header.type === "mesa") return tableLabel(header.table) || "Mesa";
   const label = ORDER_TYPE_LABELS[header.type];

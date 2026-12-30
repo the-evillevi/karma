@@ -13,6 +13,7 @@ const ADMIN_ONLY: Permission[] = [
   "manage-users",
   "configure-tables",
   "reprint",
+  "review-conflicts",
 ];
 
 describe("EVL-118 [A] Matriz de permisos", () => {

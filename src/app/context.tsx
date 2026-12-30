@@ -220,7 +220,7 @@ export function useCommand() {
   const userId = user?.userId ?? null;
   return useCallback(
     async (
-      decide: (state: PosState, meta: CommandMeta) => CommandBatch,
+      decide: (state: PosState, meta: CommandMeta) => CommandBatch | null,
     ): Promise<PosState> => {
       if (!userId) throw new Error("No user is signed in");
       return store.run((state) => {

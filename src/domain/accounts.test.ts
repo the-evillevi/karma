@@ -46,21 +46,21 @@ describe("EVL-122 [C] Cuentas abiertas", () => {
         }),
       );
     }
-    expect(state.orders["o-1"].version).toBe(4);
+    expect(state.orders["o-1"].version).toBe("version-4");
     state = applyBatch(
       state,
       saveOrder(state, meta("screen-b", sofi), {
         orderId: "o-1",
-        expectedVersion: 4,
+        expectedVersion: "version-4",
         header: mesa(3),
         lines: linesOf([americano], [brownie]),
       }),
     );
-    expect(state.orders["o-1"].version).toBe(5);
+    expect(state.orders["o-1"].version).toBe("screen-b");
     expect(() =>
       saveOrder(state, meta("screen-a", luis), {
         orderId: "o-1",
-        expectedVersion: 4,
+        expectedVersion: "version-4",
         header: mesa(3),
         lines: linesOf([americano]),
       }),
@@ -80,7 +80,7 @@ describe("EVL-122 [C] Cuentas abiertas", () => {
     expect(() =>
       saveOrder(emptyState(), meta("missing", luis), {
         orderId: "missing",
-        expectedVersion: 4,
+        expectedVersion: "version-4",
         header: mesa(3),
         lines: linesOf([americano]),
       }),
@@ -88,7 +88,7 @@ describe("EVL-122 [C] Cuentas abiertas", () => {
     expect(() =>
       saveOrder(state, meta("current", luis), {
         orderId: "o-1",
-        expectedVersion: 5,
+        expectedVersion: "screen-b",
         header: mesa(3),
         lines: state.orders["o-1"].lines,
       }),
@@ -172,7 +172,7 @@ describe("EVL-122 [C] Cuentas abiertas", () => {
     const order = state.orders["o-1"];
     expect(order.header).toEqual(mesa(2));
     expect(order.folio).toBe("A-0001");
-    expect(order.version).toBe(2);
+    expect(order.version).toBe("op-2");
     expect(order.lines).toEqual(linesOf([americano]));
     expect(accountSummary(order, IVA).label).toBe("Mesa 2");
   });

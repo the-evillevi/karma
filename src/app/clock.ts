@@ -18,6 +18,26 @@ export function timeOfDay(iso: string): string {
   return iso.slice(11, 16);
 }
 
+const MONTHS = [
+  "ene",
+  "feb",
+  "mar",
+  "abr",
+  "may",
+  "jun",
+  "jul",
+  "ago",
+  "sep",
+  "oct",
+  "nov",
+  "dic",
+];
+
+export function dayAndTime(iso: string): string {
+  const month = MONTHS[Number(iso.slice(5, 7)) - 1];
+  return `${Number(iso.slice(8, 10))} ${month} ${timeOfDay(iso)}`;
+}
+
 const NOW_REFRESH_MS = 1_000;
 const nowListeners = new Set<() => void>();
 let current: string | null = null;

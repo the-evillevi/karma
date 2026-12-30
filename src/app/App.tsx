@@ -1,15 +1,19 @@
 import { LogOut } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "../domain/access.ts";
+import { pendingReviews } from "../domain/held-operations.ts";
 import { hasActiveAdmin } from "../domain/users.ts";
 import { usePosState, useSession, useStoreProblem } from "./context.tsx";
 import { hrefFor, mayOpen, routesFor, useRoute } from "./router.ts";
+import { ChargeNotices } from "./reviews/ChargeNotices.tsx";
 import { Accounts } from "./screens/Accounts.tsx";
 import { BusinessSignIn } from "./screens/BusinessSignIn.tsx";
 import { Login } from "./screens/Login.tsx";
 import { Kitchen } from "./screens/Kitchen.tsx";
 import { Menu } from "./screens/Menu.tsx";
+import { Reviews } from "./screens/Reviews.tsx";
 import { Sales } from "./screens/Sales.tsx";
 import { Station } from "./screens/Station.tsx";
 import { Users } from "./screens/Users.tsx";
@@ -17,7 +21,8 @@ import { Users } from "./screens/Users.tsx";
 export function App() {
   const route = useRoute();
   const { user, signOut } = useSession();
-  const { users } = usePosState();
+  const state = usePosState();
+  const { users } = state;
   const problem = useStoreProblem();
 
   if (problem) {
@@ -38,6 +43,7 @@ export function App() {
   if (!hasActiveAdmin(users)) return <BusinessSignIn />;
   if (!user) return <Login />;
 
+  const reviewCount = pendingReviews(state).length;
   const shown = mayOpen(user.role, route) ? route : "/";
 
   return (
@@ -65,6 +71,14 @@ export function App() {
               )}
             >
               {candidate.label}
+              {candidate.path === "/revision" && reviewCount > 0 && (
+                <>
+                  {" "}
+                  <Badge variant="danger" className="ml-2">
+                    {reviewCount}
+                  </Badge>
+                </>
+              )}
             </a>
           ))}
         </nav>
@@ -81,11 +95,13 @@ export function App() {
           </Button>
         </div>
       </header>
+      <ChargeNotices user={user} />
       <main className="flex min-h-0 flex-1 flex-col">
         {shown === "/" && <Station />}
         {shown === "/cuentas" && <Accounts />}
         {shown === "/cocina" && <Kitchen />}
         {shown === "/ventas" && <Sales />}
+        {shown === "/revision" && <Reviews />}
         {shown === "/menu" && <Menu />}
         {shown === "/usuarios" && <Users />}
       </main>

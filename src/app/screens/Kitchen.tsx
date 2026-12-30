@@ -85,10 +85,10 @@ export function Kitchen() {
     }
   }
 
-  async function acknowledge({ comandaId }: Comanda) {
+  async function acknowledge({ comandaId, cancellationId }: Comanda) {
     try {
       await run((current, meta) =>
-        acknowledgeCancellation(current, meta, { comandaId }),
+        acknowledgeCancellation(current, meta, { comandaId, cancellationId }),
       );
     } catch (error) {
       toast.error(errorMessage(error));

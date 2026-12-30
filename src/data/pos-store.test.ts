@@ -2,11 +2,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { saveOrder } from "../domain/commands.ts";
 import { closeSale } from "../domain/checkout.ts";
-import { applyBatch, emptyState } from "../domain/journal.ts";
-import type { CommandBatch } from "../domain/journal.ts";
+import { cancelOrder } from "../domain/cancellations.ts";
+import { advancePreparation, sendComanda } from "../domain/comanda.ts";
+import { applyBatch, emptyState, replay } from "../domain/journal.ts";
+import type {
+  CommandBatch,
+  PosState,
+  PreparationStatus,
+} from "../domain/journal.ts";
 import {
+  admin,
   americano,
   brownie,
+  capturedOn,
+  fromNewerVersion,
+  journalOf,
   linesOf,
   luis,
   mesa,
@@ -103,13 +113,8 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
       header: mesa(3),
       lines: linesOf([americano]),
     });
-    const invalid: CommandBatch = {
-      ...meta("invalid-delivery", luis),
-      events: [
-        { type: "preparation-advanced", comandaId: "missing", status: "ready" },
-      ],
-    };
-    let deliver!: (batch: CommandBatch) => void;
+    const invalid = fromNewerVersion("invalid-delivery");
+    let deliver!: (batch: CommandBatch, position: number) => void;
     const backing = createMemoryStorage();
     const load = vi.fn(() => backing.load());
     const storage: JournalStorage = {
@@ -124,7 +129,7 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
     const listener = vi.fn();
     store.subscribe(listener);
     await backing.append(seed);
-    expect(() => deliver(invalid)).not.toThrow();
+    expect(() => deliver(invalid, 0)).not.toThrow();
     await vi.waitFor(() =>
       expect(store.getState()).toEqual(applyBatch(emptyState(), seed)),
     );
@@ -137,7 +142,7 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
 
   it("reports a problem when the journal cannot be replayed", async () => {
     const backing = createMemoryStorage();
-    let deliver!: (batch: CommandBatch) => void;
+    let deliver!: (batch: CommandBatch, position: number) => void;
     const storage: JournalStorage = {
       ...backing,
       subscribe: (listener) => {
@@ -149,14 +154,9 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
     const before = store.getState();
     const listener = vi.fn();
     store.subscribe(listener);
-    const invalid: CommandBatch = {
-      ...meta("invalid", luis),
-      events: [
-        { type: "preparation-advanced", comandaId: "missing", status: "ready" },
-      ],
-    };
+    const invalid = fromNewerVersion("invalid");
     await backing.append(invalid);
-    expect(() => deliver(invalid)).not.toThrow();
+    expect(() => deliver(invalid, 0)).not.toThrow();
     await vi.waitFor(() => expect(store.getProblem()).toBeInstanceOf(Error));
     expect(store.getState()).toBe(before);
     expect(listener).toHaveBeenCalledTimes(1);
@@ -280,6 +280,211 @@ describe("EVL-126 [A] Guardar en el dispositivo", () => {
     const [loaded] = await storage.load();
     expect(loaded).toEqual(batch);
     expect(loaded).not.toBe(batch);
+  });
+});
+
+describe("EVL-206 [A] Operaciones en revisión en el dispositivo", () => {
+  function deliveringByHand(backing: JournalStorage) {
+    let deliver!: (batch: CommandBatch, position: number) => void;
+    const storage: JournalStorage = {
+      ...backing,
+      subscribe: (listener) => {
+        deliver = listener;
+        return () => {};
+      },
+    };
+    return {
+      storage,
+      deliver: (batch: CommandBatch, position: number) =>
+        deliver(batch, position),
+    };
+  }
+
+  const mesa3Of = (state: PosState, commandId: string) =>
+    saveOrder(state, meta(commandId, luis), {
+      orderId: "o-1",
+      header: mesa(3),
+      lines: linesOf([americano]),
+    });
+
+  const advance =
+    (commandId: string, to: PreparationStatus) => (state: PosState) =>
+      advancePreparation(state, meta(commandId, luis), {
+        comandaId: "c-1",
+        to,
+      });
+
+  const charge =
+    (commandId: string) =>
+    (state: PosState): CommandBatch =>
+      closeSale(
+        state,
+        meta(commandId, luis),
+        {
+          orderId: "o-1",
+          tipCents: 0,
+          payment: { method: "cash", receivedCents: 5000 },
+        },
+        1600,
+      );
+
+  it("does not hold an operation only because another tab heard it out of order", async () => {
+    const backing = createMemoryStorage();
+    const caja = await PosStore.open(backing);
+    const { storage, deliver } = deliveringByHand(backing);
+    const cocina = await PosStore.open(storage);
+    await caja.commit(mesa3(caja));
+    const [saved] = await backing.load();
+    await caja.run(charge("cobro"));
+    const [, charged] = await backing.load();
+
+    deliver(charged, 1);
+    deliver(saved, 0);
+
+    await vi.waitFor(() =>
+      expect(cocina.getState().orders["o-1"]?.status).toBe("paid"),
+    );
+    expect(cocina.getState()).toEqual(caja.getState());
+    expect(cocina.getState().held).toEqual([]);
+    caja.close();
+    cocina.close();
+  });
+
+  it("does not hold what it hears out of order while it catches up", async () => {
+    const backing = createMemoryStorage();
+    const { storage, deliver } = deliveringByHand(backing);
+    const [saved, charged] = journalOf(emptyState(), [
+      (state) =>
+        saveOrder(state, meta("abrir", luis), {
+          orderId: "o-1",
+          header: mesa(3),
+          lines: linesOf([americano]),
+        }),
+      charge("cobro"),
+    ]);
+    const orphan = fromNewerVersion("ilegible");
+    let loads = 0;
+    const store = await PosStore.open({
+      ...storage,
+      load: async () => {
+        const rows = await backing.load();
+        loads += 1;
+        if (loads === 2) {
+          await backing.append(saved);
+          await backing.append(charged);
+          deliver(charged, 1);
+          deliver(saved, 0);
+        }
+        return rows;
+      },
+    });
+    deliver(orphan, 0);
+    await vi.waitFor(() =>
+      expect(store.getState().orders["o-1"]?.status).toBe("paid"),
+    );
+    expect(store.getState().held).toEqual([]);
+    expect(store.pendingBatches()).toEqual([saved, charged]);
+    expect(store.getProblem()).toBeNull();
+    store.close();
+  });
+
+  it("applies what it hears in the order it was stored", async () => {
+    const known = journalOf(emptyState(), [
+      (state) => mesa3Of(state, "abrir"),
+      (state) =>
+        sendComanda(state, meta("envio", luis), {
+          orderId: "o-1",
+          comandaId: "c-1",
+        }),
+      advance("1", "preparing"),
+      advance("2", "ready"),
+    ]);
+    const [served] = capturedOn("cocina", known, advance("3", "served"));
+    const [cancelled] = capturedOn("caja", known, (state) =>
+      cancelOrder(state, meta("cancelar", admin), {
+        orderId: "o-1",
+        reason: "Se fue",
+      }),
+    );
+    for (const [first, second] of [
+      [served, cancelled],
+      [cancelled, served],
+    ]) {
+      const backing = createMemoryStorage(known);
+      const { storage, deliver } = deliveringByHand(backing);
+      const tab = await PosStore.open(storage);
+      await backing.append(first);
+      await backing.append(second);
+      deliver(second, 5);
+      deliver(first, 4);
+      await tab.refresh();
+      expect(tab.getState()).toEqual(replay([...known, first, second]));
+      expect(tab.pendingBatches()).toEqual([...known, first, second]);
+      tab.close();
+    }
+  });
+
+  it("does not miss what it hears just as it finishes reloading", async () => {
+    const backing = createMemoryStorage();
+    const { storage, deliver } = deliveringByHand(backing);
+    const tab = await PosStore.open(storage);
+    const batches = journalOf(emptyState(), [
+      (state) => mesa3Of(state, "abrir"),
+      (state) =>
+        sendComanda(state, meta("envio", luis), {
+          orderId: "o-1",
+          comandaId: "c-1",
+        }),
+      charge("cobro"),
+    ]);
+    const heardAfterReload = new Promise<void>((resolve) => {
+      const stop = tab.subscribe(() => {
+        stop();
+        queueMicrotask(() => {
+          void backing.append(batches[2]);
+          deliver(batches[2], 2);
+          resolve();
+        });
+      });
+    });
+    await backing.append(batches[0]);
+    await backing.append(batches[1]);
+    deliver(batches[1], 1);
+    await heardAfterReload;
+    await vi.waitFor(() =>
+      expect(tab.getState().orders["o-1"].status).toBe("paid"),
+    );
+    expect(tab.pendingBatches()).toEqual(batches);
+    tab.close();
+  });
+
+  it("records nothing when the decision finds nothing to do", async () => {
+    const storage = createMemoryStorage();
+    const store = await PosStore.open(storage);
+    const before = store.getState();
+    expect(await store.run(() => null)).toBe(before);
+    expect(await storage.load()).toEqual([]);
+    store.close();
+  });
+
+  it("keeps a held operation after closing and opening Karma", async () => {
+    const backing = createMemoryStorage();
+    const store = await PosStore.open(backing);
+    await store.commit(mesa3(store));
+    const known = store.getState();
+    await store.run(charge("cobro-1"));
+    const second = charge("cobro-2")(known);
+    await store.commit(second);
+    expect(store.getState().held).toMatchObject([
+      { batch: { commandId: "cobro-2" }, orderId: "o-1" },
+    ]);
+    expect(store.getState().orders["o-1"].sale?.paymentId).toBe("cobro-1");
+    store.close();
+
+    const reopened = await PosStore.open(backing);
+    expect(reopened.getState()).toEqual(store.getState());
+    expect(reopened.pendingBatches()).toContainEqual(second);
+    reopened.close();
   });
 });
 

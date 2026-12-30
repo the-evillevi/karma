@@ -22,7 +22,7 @@ import type { Catalog, Product } from "../../domain/catalog.ts";
 import { closeSale } from "../../domain/checkout.ts";
 import type { CloseSaleInput } from "../../domain/checkout.ts";
 import { sendComanda } from "../../domain/comanda.ts";
-import { saveOrder } from "../../domain/commands.ts";
+import { saveOrderChanges } from "../../domain/commands.ts";
 import type { Order } from "../../domain/journal.ts";
 import { forSale } from "../../domain/menu.ts";
 import { headerLabel } from "../../domain/order-header.ts";
@@ -165,7 +165,7 @@ export function Station() {
     const captured = draft;
     const orderId = captured.orderId ?? newId();
     const after = await run((current, meta) =>
-      saveOrder(current, meta, {
+      saveOrderChanges(current, meta, {
         orderId,
         expectedVersion: captured.baseVersion,
         header: captured.header,

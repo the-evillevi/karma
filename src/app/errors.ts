@@ -55,6 +55,8 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "comanda-cancelled": "Esta comanda está cancelada.",
   "comanda-not-cancelled": "Esta comanda no está cancelada.",
   "already-acknowledged": "Esta cancelación ya se confirmó.",
+  "cancellation-changed":
+    "La cancelación de esta comanda cambió. Revísala y vuelve a confirmar.",
   "invalid-preparation-step": "La comanda cambió; revisa su estado.",
   "pending-balance": "El pago no cubre el total a liquidar.",
   "invalid-tip": "La propina no es válida.",
@@ -86,6 +88,8 @@ const REJECTIONS: Record<CommandRejectedError["reason"], string> = {
   "unknown-user": "No se encontró el usuario.",
   "last-admin": "Debe quedar al menos un Admin activo.",
   "admin-registered": "Este dispositivo ya tiene un Admin. Entra con tu PIN.",
+  "unknown-review": "No se encontró la operación en revisión.",
+  "already-reviewed": "Esto ya se marcó como revisado.",
 };
 
 const DRAFT_CONFLICTS: Record<DraftConflict, string> = {

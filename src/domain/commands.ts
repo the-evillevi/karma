@@ -7,7 +7,7 @@ import type {
   OrderHeader,
   PosState,
 } from "./journal.ts";
-import { folioFor } from "./journal.ts";
+import { canonicalJson, folioFor } from "./journal.ts";
 import type { OrderLine } from "./order.ts";
 import { missingCustomerFields, trimCustomer } from "./order-header.ts";
 
@@ -34,6 +34,7 @@ export type CommandRejection =
   | "comanda-cancelled"
   | "comanda-not-cancelled"
   | "already-acknowledged"
+  | "cancellation-changed"
   | "invalid-preparation-step"
   | "pending-balance"
   | "invalid-tip"
@@ -63,7 +64,9 @@ export type CommandRejection =
   | "duplicate-user"
   | "unknown-user"
   | "last-admin"
-  | "admin-registered";
+  | "admin-registered"
+  | "unknown-review"
+  | "already-reviewed";
 
 export class CommandRejectedError extends Error {
   readonly reason: CommandRejection;
@@ -98,7 +101,7 @@ export function requireOpen(order: Order): void {
 
 export type SaveOrderInput = {
   orderId: string;
-  expectedVersion?: number | null;
+  expectedVersion?: string | null;
   header: OrderHeader;
   lines: OrderLine[];
 };
@@ -134,7 +137,7 @@ export function saveOrder(
     input.expectedVersion !== undefined &&
     (existing
       ? existing.version !== input.expectedVersion
-      : typeof input.expectedVersion === "number")
+      : input.expectedVersion !== null)
   ) {
     throw new CommandRejectedError("account-changed");
   }
@@ -175,10 +178,35 @@ export function saveOrder(
       {
         type: "order-saved",
         orderId: input.orderId,
+        baseCommandId: existing?.lastCommandId ?? null,
         folio: existing?.folio ?? folioFor(state.lastFolioNumber + 1),
         header: trimCustomer(input.header),
         lines: structuredClone(input.lines),
       },
     ],
   };
+}
+
+export type AccountContent = Pick<Order, "header" | "lines">;
+
+export function sameContent(
+  left: AccountContent,
+  right: AccountContent,
+): boolean {
+  const [one, other] = [left, right].map(({ header, lines }) =>
+    canonicalJson([trimCustomer(header), lines]),
+  );
+  return one === other;
+}
+
+export function saveOrderChanges(
+  state: PosState,
+  meta: CommandMeta,
+  input: SaveOrderInput,
+): CommandBatch | null {
+  const batch = saveOrder(state, meta, input);
+  const existing = Object.hasOwn(state.orders, input.orderId)
+    ? state.orders[input.orderId]
+    : null;
+  return existing && sameContent(existing, input) ? null : batch;
 }

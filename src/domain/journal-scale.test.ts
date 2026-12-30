@@ -23,6 +23,7 @@ import {
   updateCategory,
   updateModifierOption,
 } from "./menu.ts";
+import { markReviewed } from "./reviews.ts";
 import { configureTables } from "./tables.ts";
 import { createUser, registerAdmin, updateUser } from "./users.ts";
 import {
@@ -30,6 +31,7 @@ import {
   americano,
   brownie,
   catalog,
+  fromNewerVersion,
   journalOf,
   latte,
   linesOf,
@@ -68,6 +70,10 @@ const charge =
       },
       1600,
     );
+
+const beforeCharging = replay(
+  journalOf(emptyState(), [save("guardar-pagada", "pagada", [[latte, 2]])]),
+);
 
 const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) => configureTables(state, meta("mesas", admin), { count: 12 }),
@@ -122,6 +128,13 @@ const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) =>
     acknowledgeCancellation(state, meta("enterado", sofi, "10:46"), {
       comandaId: "comanda-cancelada",
+      cancellationId: state.comandas["comanda-cancelada"].cancellationId,
+    }),
+  () => charge("cobro-tarde", "pagada", 0)(beforeCharging),
+  (state) =>
+    markReviewed(state, meta("revisar", admin, "10:50"), {
+      operationId: "cobro-tarde",
+      reason: "Se devolvió",
     }),
   (state) =>
     setProductPrice(
@@ -220,6 +233,7 @@ const EVERY_EVENT: Record<PosEvent["type"], true> = {
   "line-cancelled": true,
   "cancellation-acknowledged": true,
   "sale-voided": true,
+  "operation-reviewed": true,
   "tables-configured": true,
   "product-updated": true,
   "product-created": true,
@@ -265,7 +279,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       Object.values(state.orders).map((order) => ({
         folio: order.folio,
         status: order.status,
-        version: order.version,
         quantities: order.lines.map((line) => line.quantity),
         sent: order.sentQuantities,
         totalCents: order.sale?.totals.totalCents,
@@ -278,7 +291,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0001",
         status: "open",
-        version: 3,
         quantities: [2, 1],
         sent: { l1: 2, l2: 1 },
         cancelled: [1],
@@ -286,7 +298,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0002",
         status: "paid",
-        version: 1,
         quantities: [2],
         sent: { l1: 2 },
         totalCents: 2 * latte.priceCents,
@@ -296,7 +307,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0003",
         status: "void",
-        version: 1,
         quantities: [1],
         sent: {},
         totalCents: americano.priceCents,
@@ -307,7 +317,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0004",
         status: "void",
-        version: 2,
         quantities: [2],
         sent: { l1: 2 },
         reason: "El cliente se fue",
@@ -334,6 +343,9 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       ["comanda-pagada", "queued", ["queued"], {}, undefined],
       ["comanda-cancelada", "cancelled", ["queued", "cancelled"], {}, "Sofi"],
     ]);
+    expect(
+      state.held.map(({ batch, review }) => [batch.commandId, review?.reason]),
+    ).toEqual([["cobro-tarde", "Se devolvió"]]);
     const menu = menuFor(catalog, state.menu);
     const priceOf = (id: string) =>
       menu.products.find((item) => item.id === id)?.priceCents;
@@ -361,15 +373,25 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
     expect(Object.hasOwn(before.orders, "o-3")).toBe(false);
   });
 
-  it("refuses an operation on a comanda it does not know", () => {
+  it("keeps an operation on a comanda it does not know for review", () => {
     const events: PosEvent[] = [
       { type: "cancellation-acknowledged", comandaId: "otra" },
       { type: "preparation-advanced", comandaId: "otra", status: "ready" },
     ];
     for (const event of events) {
       const batch = { ...meta("op-1", sofi), events: [event] };
-      expect(() => applyBatch(emptyState(), batch)).toThrow();
-      expect(() => replay([batch])).toThrow();
+      const state = applyBatch(emptyState(), batch);
+      expect(state).toEqual(replay([batch]));
+      expect(state.comandas).toEqual({});
+      expect(state.held).toEqual([
+        { batch, orderId: null, account: null, review: null },
+      ]);
     }
+  });
+
+  it("refuses an operation it does not understand", () => {
+    const batch = fromNewerVersion("op-1");
+    expect(() => applyBatch(emptyState(), batch)).toThrow();
+    expect(() => replay([batch])).toThrow();
   });
 });

@@ -1,5 +1,5 @@
 import { can } from "./access.ts";
-import { PREPARATION_STEPS, pendingComandas } from "./comanda.ts";
+import { pendingComandas } from "./comanda.ts";
 import {
   CommandRejectedError,
   requireNotVoid,
@@ -12,13 +12,13 @@ import type {
   Order,
   PosState,
 } from "./journal.ts";
-import { quantityOf, remainingQuantity } from "./journal.ts";
+import { PREPARATION_STEPS, quantityOf, remainingQuantity } from "./journal.ts";
 import { changeQuantity } from "./order.ts";
 import type { PaymentMethod } from "./payment.ts";
 
 export type CancelOrderInput = {
   orderId: string;
-  expectedVersion?: number;
+  expectedVersion?: string;
   reason: string;
 };
 
@@ -28,7 +28,7 @@ function requireCancelPermission(meta: CommandMeta): void {
   }
 }
 
-function requireReason(reason: string): string {
+export function requireReason(reason: string): string {
   const trimmed = reason.trim();
   if (trimmed === "") throw new CommandRejectedError("reason-required");
   return trimmed;
@@ -41,7 +41,7 @@ function findOrder(state: PosState, orderId: string): Order {
   return state.orders[orderId];
 }
 
-function requireVersion(order: Order, expected: number | undefined): void {
+function requireVersion(order: Order, expected: string | undefined): void {
   if (expected !== undefined && expected !== order.version) {
     throw new CommandRejectedError("account-changed");
   }
@@ -49,7 +49,7 @@ function requireVersion(order: Order, expected: number | undefined): void {
 
 export type CancelLineInput = {
   orderId: string;
-  expectedVersion?: number;
+  expectedVersion?: string;
   lineId: string;
   quantity: number;
   reason: string;
@@ -57,6 +57,7 @@ export type CancelLineInput = {
 
 export type VoidSaleInput = {
   orderId: string;
+  expectedPaymentId?: string;
   refundMethod: PaymentMethod;
   reason: string;
 };
@@ -70,6 +71,12 @@ export function voidSale(
   const order = findOrder(state, input.orderId);
   requireNotVoid(order);
   if (!order.sale) throw new CommandRejectedError("sale-not-closed");
+  if (
+    input.expectedPaymentId !== undefined &&
+    input.expectedPaymentId !== order.sale.paymentId
+  ) {
+    throw new CommandRejectedError("account-changed");
+  }
   return {
     ...meta,
     actor: structuredClone(meta.actor),
@@ -77,6 +84,7 @@ export function voidSale(
       {
         type: "sale-voided",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         paymentId: order.sale.paymentId,
         amountCents: order.sale.totals.totalCents,
         refundMethod: input.refundMethod,
@@ -131,6 +139,7 @@ export function cancelLine(
       {
         type: "line-cancelled",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         lineId,
         quantity,
         reason,
@@ -176,6 +185,7 @@ export function cancelOrder(
       {
         type: "order-cancelled",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         reason: requireReason(input.reason),
         comandaIds: pendingComandasOf(state, input.orderId).map(
           (comanda) => comanda.comandaId,

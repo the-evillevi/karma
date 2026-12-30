@@ -55,7 +55,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
     expect(order.folio).toBe("A-0001");
     expect(order.header).toEqual(mesa(3));
     expect(order.status).toBe("open");
-    expect(order.version).toBe(1);
+    expect(order.version).toBe("op-1");
     expect(order.sale).toBeNull();
     expect(order.sentQuantities).toEqual({});
     expect(order.lines).toEqual(linesOf([americano]));
@@ -92,6 +92,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
       lastFolioNumber: 0,
       menu: emptyMenu(),
       users: [],
+      held: [],
       applied: {},
     });
     expect(DEFAULT_TABLE_COUNT).toBe(8);
@@ -131,7 +132,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
     expect(state.orders["o-2"].folio).toBe("A-0002");
     expect(state.orders["o-1"]).toMatchObject({
       folio: "A-0001",
-      version: 2,
+      version: "op-3",
       openedAt: "2026-11-15T10:05:00.000-06:00",
       updatedAt: "2026-11-15T10:20:00.000-06:00",
     });
