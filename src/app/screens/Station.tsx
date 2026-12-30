@@ -368,7 +368,7 @@ export function Station() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 bg-card p-0 sm:max-w-md"
+          className="top-[var(--preview-notice-offset,0px)] flex h-auto w-full flex-col gap-0 bg-card p-0 sm:max-w-md"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Orden actual</SheetTitle>
