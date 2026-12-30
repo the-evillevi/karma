@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, isAuthApiError } from "@supabase/supabase-js";
 import type { AuthError, SupabaseClient } from "@supabase/supabase-js";
 import { AccountSignInError } from "./business-account.ts";
 import type { BusinessConnection, SignInFailure } from "./business-account.ts";
@@ -39,17 +39,47 @@ function accountOf(session: string | undefined): string | null {
 }
 
 const ANSWER_LIMIT_MS = 10_000;
-const PUSH_RESULTS: readonly string[] = ["accepted", "duplicate", "conflict"];
+const PUSH_RESULTS: readonly unknown[] = ["accepted", "duplicate", "conflict"];
 
-function isPushResult(answer: string): answer is PushResult {
+function isPushResult(answer: unknown): answer is PushResult {
   return PUSH_RESULTS.includes(answer);
 }
 
-function unexpectedAnswer(answer: string): Error {
-  return new Error(`Unexpected answer from Supabase: ${answer}`);
+function unexpectedAnswer(answer: unknown): Error {
+  return new Error(
+    `Unexpected answer from Supabase: ${JSON.stringify(answer)}`,
+  );
 }
 
+const SESSION_REFUSED = 401;
 const TOO_MANY_REQUESTS = 429;
+const RENEWAL_PATH = "/auth/v1/token";
+
+type RenewalAnswer = {
+  access_token?: unknown;
+  refresh_token?: unknown;
+  error_code?: unknown;
+  code?: unknown;
+};
+
+async function decidesTheSession(response: Response): Promise<boolean> {
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as RenewalAnswer | null;
+  return response.ok
+    ? Boolean(body?.access_token && body.refresh_token)
+    : [body?.error_code, body?.code].some((code) => typeof code === "string");
+}
+
+async function isConclusive(url: string, response: Response) {
+  if (response.status === TOO_MANY_REQUESTS) return false;
+  if (new URL(url).pathname === RENEWAL_PATH) {
+    return decidesTheSession(response);
+  }
+  const type = response.headers.get("content-type") ?? "";
+  return response.ok || type.includes("json");
+}
 
 async function answerOfSupabase(
   input: RequestInfo | URL,
@@ -59,11 +89,8 @@ async function answerOfSupabase(
     ...init,
     signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
   });
-  const type = response.headers.get("content-type") ?? "";
-  const refused = !response.ok && type.includes("json");
-  if (response.ok || (refused && response.status !== TOO_MANY_REQUESTS)) {
-    return response;
-  }
+  const url = input instanceof Request ? input.url : String(input);
+  if (await isConclusive(url, response)) return response;
   throw new TypeError(`No answer from Supabase: ${response.status}`);
 }
 
@@ -81,8 +108,9 @@ export function connectSupabase({
   }
 
   function changeSession(change: () => void) {
+    const wasConnected = storedSession() !== null;
     change();
-    notify();
+    if (wasConnected !== (storedSession() !== null)) notify();
   }
 
   const keptSession = {
@@ -117,18 +145,39 @@ export function connectSupabase({
     return connected;
   }
 
-  async function call(name: string, input: object): Promise<string> {
+  function askAgainAfterReconnecting() {
+    void connected?.auth.dispose();
+    connected = undefined;
+  }
+
+  window.addEventListener("online", askAgainAfterReconnecting);
+
+  async function renewSession(client: SupabaseClient): Promise<boolean> {
+    const refused = storedSession();
+    const { error } = await client.auth.refreshSession();
+    if (isAuthApiError(error) && storedSession() === refused) {
+      keptSession.removeItem(SESSION_KEY);
+    }
+    return error === null;
+  }
+
+  async function call(name: string, input: object): Promise<unknown> {
     const client = connectedClient();
     if (!client) throw new AccountSignInError("not-configured");
-    const { data, error } = await client.rpc(name, input);
-    if (error) throw error;
-    return String(data);
+    let answer = await client.rpc(name, input);
+    if (answer.status === SESSION_REFUSED && (await renewSession(client))) {
+      answer = await client.rpc(name, input);
+    }
+    if (answer.error) throw answer.error;
+    return answer.data;
   }
 
   return {
     registerDevice: async (deviceId) => {
       const letter = await call("register_device", { device_id: deviceId });
-      if (!/^[A-Z]+$/.test(letter)) throw unexpectedAnswer(letter);
+      if (typeof letter !== "string" || !/^[A-Z]+$/.test(letter)) {
+        throw unexpectedAnswer(letter);
+      }
       return letter;
     },
     push: async (batch) => {
@@ -162,7 +211,8 @@ export function connectSupabase({
       if (!session || accountOf(session) !== accountId) {
         throw new AccountSignInError("other-account");
       }
-      keptSession.setItem(SESSION_KEY, session);
+      window.localStorage.setItem(SESSION_KEY, session);
+      notify();
       trial.delete(TRIAL_KEY);
     },
     isConnected: () => storedSession() !== null,
@@ -172,8 +222,11 @@ export function connectSupabase({
       return answer?.data.session?.user.id ?? null;
     },
     subscribe: (listener) => {
-      const hearOtherTabs = ({ key }: StorageEvent) => {
-        if (key === SESSION_KEY || key === null) listener();
+      const hearOtherTabs = ({ key, oldValue, newValue }: StorageEvent) => {
+        const cleared = key === null;
+        const changed =
+          key === SESSION_KEY && (oldValue === null) !== (newValue === null);
+        if (cleared || changed) listener();
       };
       listeners.add(listener);
       window.addEventListener("storage", hearOtherTabs);

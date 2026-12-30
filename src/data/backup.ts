@@ -53,11 +53,6 @@ export class Backup {
     return this.sending;
   }
 
-  async connect(accountId: string): Promise<void> {
-    await this.options.business.keepSession(accountId);
-    await this.register();
-  }
-
   async register(): Promise<boolean> {
     const { store, business, server, metaFor } = this.options;
     const accountId = await business.accountId();
@@ -77,11 +72,12 @@ export class Backup {
   }
 
   private async sendWhileRequested(): Promise<void> {
-    const { store } = this.options;
+    const { store, business } = this.options;
     try {
       while (this.requested) {
         this.requested = false;
-        if (store.hasPending()) {
+        const accountId = await business.accountId();
+        if (accountId && store.hasPending()) {
           await store.sendInTurn(() => this.sendPending());
         }
       }
@@ -94,7 +90,7 @@ export class Backup {
     if (!(await this.register())) return;
     const { store, server } = this.options;
     await syncPending({
-      journal: store.pendingBatches(),
+      journal: await store.unsentBatches(),
       acknowledged: new Set(),
       server,
       onAcknowledged: (commandId) => store.acknowledge(commandId),

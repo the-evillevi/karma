@@ -38,16 +38,15 @@ show(
 openBrowserStore().then(
   (store) => {
     const business = connectBusiness();
-    const backup = new Backup({
+    new Backup({
       store,
       business,
       server: business,
       metaFor: commandMeta,
-    });
-    backup.start();
+    }).start();
     show(
       <StrictMode>
-        <AppProvider store={store} business={business} backup={backup}>
+        <AppProvider store={store} business={business}>
           <ToastProvider>
             <App />
           </ToastProvider>

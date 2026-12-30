@@ -113,7 +113,7 @@ export class PosStore {
       loaded = true;
       for (const heard of buffer) store.receive(heard);
       await store.recovered();
-      await store.hearAcknowledged();
+      await store.hearAcknowledged(store.batches);
       return store;
     } catch (error) {
       store.close();
@@ -143,10 +143,13 @@ export class PosStore {
   }
 
   sendInTurn(task: () => Promise<void>): Promise<void> {
-    return this.storage.sendInTurn(async () => {
-      await this.hearAcknowledged();
-      await task();
-    });
+    return this.storage.sendInTurn(task);
+  }
+
+  async unsentBatches(): Promise<CommandBatch[]> {
+    const known = structuredClone(this.unconfirmed());
+    await this.hearAcknowledged(known);
+    return known.filter(({ commandId }) => !this.acknowledged.has(commandId));
   }
 
   async commit(batch: CommandBatch): Promise<void> {
@@ -198,8 +201,10 @@ export class PosStore {
     );
   }
 
-  private async hearAcknowledged(): Promise<void> {
-    const pending = this.unconfirmed().map(({ commandId }) => commandId);
+  private async hearAcknowledged(
+    batches: readonly CommandBatch[],
+  ): Promise<void> {
+    const pending = batches.map(({ commandId }) => commandId);
     for (const commandId of await this.storage.acknowledgedAmong(pending)) {
       this.acknowledged.add(commandId);
     }

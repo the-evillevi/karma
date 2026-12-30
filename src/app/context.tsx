@@ -8,7 +8,6 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { AccountSignInError } from "../data/business-account.ts";
-import type { Backup } from "../data/backup.ts";
 import type { Account, BusinessConnection } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
@@ -36,7 +35,6 @@ import { commandMeta } from "./command-meta.ts";
 type AppContextValue = {
   store: PosStore;
   business: BusinessConnection;
-  backup: Backup;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
@@ -56,7 +54,6 @@ function useApp(): AppContextValue {
 type AppProviderProps = {
   store: PosStore;
   business: BusinessConnection;
-  backup: Backup;
   initialUserId?: string;
   children: ReactNode;
 };
@@ -64,7 +61,6 @@ type AppProviderProps = {
 export function AppProvider({
   store,
   business,
-  backup,
   initialUserId,
   children,
 }: AppProviderProps) {
@@ -104,10 +100,10 @@ export function AppProvider({
           pinDigest: digest,
         }),
       );
-      await backup.connect(accountId);
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store, backup],
+    [store, business],
   );
   const resetPin = useCallback(
     async ({ accountId }: Account, pin: string) => {
@@ -116,17 +112,16 @@ export function AppProvider({
         const meta = commandMeta(accountActor(state, accountId));
         return resetAdminPin(state, meta, { pinDigest: digest });
       });
-      await backup.connect(accountId);
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store, backup],
+    [store, business],
   );
   const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
     () => ({
       store,
       business,
-      backup,
       user,
       problem,
       signIn,
@@ -134,17 +129,7 @@ export function AppProvider({
       resetPin,
       signOut,
     }),
-    [
-      store,
-      business,
-      backup,
-      user,
-      problem,
-      signIn,
-      createAdmin,
-      resetPin,
-      signOut,
-    ],
+    [store, business, user, problem, signIn, createAdmin, resetPin, signOut],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -168,7 +153,7 @@ export function useSession() {
 }
 
 export function useBusinessAccount() {
-  const { store, business, backup } = useApp();
+  const { store, business } = useApp();
   const { authenticate } = business;
   const confirmOwner = useCallback(
     async (email: string, password: string) => {
@@ -183,9 +168,9 @@ export function useBusinessAccount() {
   const connect = useCallback(
     async (email: string, password: string) => {
       const { accountId } = await confirmOwner(email, password);
-      await backup.connect(accountId);
+      await business.keepSession(accountId);
     },
-    [backup, confirmOwner],
+    [business, confirmOwner],
   );
   const connected = useSyncExternalStore(business.subscribe, () =>
     business.isConnected(),

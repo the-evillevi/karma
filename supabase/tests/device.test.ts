@@ -61,7 +61,7 @@ describe("EVL-208 Karma con un Supabase real", () => {
       carlos.email,
       carlos.password,
     );
-    await karma.backup.connect(accountId);
+    await karma.business.keepSession(accountId);
     await karma.backup.send();
 
     expect(karma.store.pendingBatches()).toEqual([]);
