@@ -128,6 +128,7 @@ const aDayOfWork: ((state: PosState) => CommandBatch)[] = [
   (state) =>
     acknowledgeCancellation(state, meta("enterado", sofi, "10:46"), {
       comandaId: "comanda-cancelada",
+      cancellationId: state.comandas["comanda-cancelada"].cancellationId,
     }),
   () => charge("cobro-tarde", "pagada", 0)(beforeCharging),
   (state) =>

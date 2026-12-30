@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
-import { voidSale } from "../domain/cancellations.ts";
+import { cancelOrder, voidSale } from "../domain/cancellations.ts";
 import { closeSale } from "../domain/checkout.ts";
 import { sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
@@ -196,7 +196,7 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
     await click(charged);
     expect(
       within(await screen.findByRole("dialog")).getByText(
-        "Ya se devolvieron $50.00 (Efectivo) en el dispositivo donde se cobró. No los devuelvas otra vez. La propina de $10.00 no se devolvió: si el cliente pagó dos veces, devuélvela y anótalo en el motivo.",
+        "Al anular este cobro se indicó devolver $50.00 (Efectivo). Pregunta a Admin si el cliente ya los recibió. Si no, devuélvelos y anótalo en el motivo. La propina de $10.00 no se incluyó: si el cliente pagó dos veces, devuélvela también.",
       ),
     ).toBeDefined();
   });
@@ -205,7 +205,7 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
     [
       "the sale is still paid",
       false,
-      "Al anular se indicó devolver $50.00 (Efectivo), pero la venta sigue cobrada. Si ya se devolvieron, anúlala en Ventas de hoy sin entregar el dinero otra vez y anótalo en el motivo.",
+      "Al anular se indicó devolver $50.00 (Efectivo), pero la venta sigue cobrada. Pregunta a Admin si el cliente ya los recibió. Si es así, anúlala en Ventas de hoy con reembolso en Efectivo y no entregues el dinero otra vez. Si la venta es de otro día, anótalo en el motivo.",
     ],
     [
       "the sale was already voided",
@@ -494,5 +494,51 @@ describe("voiding a sale whose payment was replaced", () => {
       "El cobro de esta cuenta cambió en otra pantalla. Vuelve y revísalo antes de anular.",
     );
     expect(dialog.queryByRole("button", { name: "Anular venta" })).toBeNull();
+  });
+});
+
+describe("acknowledging a cancellation that was replaced", () => {
+  it("does not acknowledge a cancellation the kitchen has not seen", async () => {
+    const known = [
+      ...chargedTwice().slice(0, 2),
+      ...capturedOn("tablet-1", chargedTwice().slice(0, 2), (state) =>
+        sendComanda(state, meta("envio", luis), {
+          orderId: "o-1",
+          comandaId: "c-1",
+        }),
+      ),
+    ];
+    const cancel = (id: string, deviceId: string) =>
+      capturedOn(deviceId, known, (state) =>
+        cancelOrder(state, meta(id, admin), {
+          orderId: "o-1",
+          reason: "Se fue",
+        }),
+      );
+    let stored = [...known, ...cancel("vista", "tablet-1")];
+    const storage: JournalStorage = {
+      ...createMemoryStorage(),
+      load: async () => structuredClone(stored),
+      count: async () => stored.length,
+      subscribe: () => () => {},
+    };
+    const { store } = await renderApp(<App />, { as: "barra", storage });
+    goTo("#/cocina");
+    const seen = await screen.findByRole("button", { name: /Enterado/ });
+    stored = [
+      ...known,
+      ...cancel("nueva", "tablet-2"),
+      ...cancel("vista", "tablet-1"),
+    ];
+    await click(seen);
+    expect(
+      await screen.findByText(
+        "La cancelación de esta comanda cambió. Revísala y vuelve a confirmar.",
+      ),
+    ).toBeDefined();
+    expect(store.getState().comandas["c-1"]).toMatchObject({
+      cancellationId: "nueva",
+      acknowledged: null,
+    });
   });
 });

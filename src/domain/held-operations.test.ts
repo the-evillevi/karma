@@ -528,6 +528,7 @@ describe("comandas that two devices moved at the same time", () => {
   const acknowledge = (id: string, actor: Actor) => (state: PosState) =>
     acknowledgeCancellation(state, meta(id, actor, "10:21"), {
       comandaId: "c-1",
+      cancellationId: state.comandas["c-1"].cancellationId,
     });
 
   it("keeps a comanda on screen when the cancellation it acknowledges was held", () => {
