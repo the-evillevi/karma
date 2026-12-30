@@ -4,6 +4,7 @@ import { formatMXN } from "../../domain/money.ts";
 import { chargesUnderReview } from "../../domain/reviews.ts";
 import type { ChargeUnderReview } from "../../domain/reviews.ts";
 import { usePosState } from "../context.tsx";
+import { usePublishedHeight } from "../published-height.ts";
 
 function sentence({ amountCents, account }: ChargeUnderReview): string {
   return ["Tu cobro de", formatMXN(amountCents), account, "requiere revisión."]
@@ -12,10 +13,11 @@ function sentence({ amountCents, account }: ChargeUnderReview): string {
 }
 
 export function ChargeNotices({ user }: { user: User }) {
+  const measure = usePublishedHeight("--charge-notices-offset");
   const charges = chargesUnderReview(usePosState(), user.userId);
   const advice = can(user.role, "review-conflicts") ? "" : " Avisa al Admin.";
   return (
-    <div role="status" className="flex shrink-0 flex-col">
+    <div ref={measure} role="status" className="flex shrink-0 flex-col">
       {charges.map((charge) => (
         <p
           key={charge.operationId}

@@ -14,6 +14,7 @@ import {
   capturedOn,
   catalog,
   journalOf,
+  latte,
   linesOf,
   mesa,
   meta,
@@ -197,6 +198,29 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
       screen.getByText("Tu cobro de $50.00 de la mesa 3 requiere revisión."),
     ).toBeDefined();
     expect(screen.queryByText(/Avisa al Admin/)).toBeNull();
+  });
+
+  it("warns that the account is still open when its payment was held", async () => {
+    const known = chargedTwice().slice(0, 2);
+    const storage = createMemoryStorage([
+      ...known,
+      ...capturedOn("telefono", known, (state) =>
+        saveOrder(state, meta("latte", luis), {
+          orderId: "o-1",
+          header: mesa(3),
+          lines: linesOf([americano], [latte]),
+        }),
+      ),
+      ...capturedOn("tablet-2", known, charge("tarjeta", "card", luis)),
+    ]);
+    await renderApp(<App />, { as: "admin", storage });
+    goTo("#/revision");
+    const dialog = await openReviewDialog();
+    expect(
+      dialog.getByText(
+        "Se recibieron $50.00 (Tarjeta manual) y la cuenta sigue abierta. Aclara ese pago antes de cobrarla y anótalo en el motivo.",
+      ),
+    ).toBeDefined();
   });
 
   it("closes the review when another device already did it", async () => {

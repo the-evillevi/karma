@@ -1,11 +1,13 @@
 import type { CommandBatch, PosState } from "../domain/journal.ts";
 import { applyBatch, replay } from "../domain/journal.ts";
 
+export type BatchListener = (batch: CommandBatch, position: number) => void;
+
 export interface JournalStorage {
   load(): Promise<CommandBatch[]>;
   count(): Promise<number>;
   append(batch: CommandBatch): Promise<void>;
-  subscribe(listener: (batch: CommandBatch) => void): () => void;
+  subscribe(listener: BatchListener): () => void;
   exclusive<T>(task: () => Promise<T>): Promise<T>;
 }
 
@@ -27,7 +29,7 @@ export function createMemoryStorage(
   initial: readonly CommandBatch[] = [],
 ): JournalStorage {
   const batches = structuredClone([...initial]);
-  const listeners = new Set<(batch: CommandBatch) => void>();
+  const listeners = new Set<BatchListener>();
   let queue = Promise.resolve();
   return {
     exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -44,8 +46,10 @@ export function createMemoryStorage(
       if (batches.some((stored) => stored.commandId === batch.commandId))
         return;
       const snapshot = structuredClone(batch);
-      batches.push(snapshot);
-      for (const listener of listeners) listener(structuredClone(snapshot));
+      const position = batches.push(snapshot) - 1;
+      for (const listener of listeners) {
+        listener(structuredClone(snapshot), position);
+      }
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -60,9 +64,7 @@ function isKnown(state: PosState, { commandId }: CommandBatch): boolean {
   return Object.hasOwn(state.applied, commandId);
 }
 
-function holdsMore(before: PosState, after: PosState): boolean {
-  return after.held.length > before.held.length;
-}
+type HeardBatch = { batch: CommandBatch; position: number };
 
 export class PosStore {
   private readonly listeners = new Set<() => void>();
@@ -70,25 +72,26 @@ export class PosStore {
   private state: PosState = replay([]);
   private problem: Error | null = null;
   private recovery: Promise<void> | null = null;
-  private buffered: CommandBatch[] = [];
+  private buffered: HeardBatch[] = [];
   private unsubscribeStorage: () => void = () => {};
 
   private constructor(private readonly storage: JournalStorage) {}
 
   static async open(storage: JournalStorage): Promise<PosStore> {
     const store = new PosStore(storage);
-    const buffer: CommandBatch[] = [];
+    const buffer: HeardBatch[] = [];
     let loaded = false;
-    store.unsubscribeStorage = storage.subscribe((batch) => {
-      if (!loaded) buffer.push(structuredClone(batch));
-      else store.receive(batch);
+    store.unsubscribeStorage = storage.subscribe((batch, position) => {
+      const heard = { batch: structuredClone(batch), position };
+      if (!loaded) buffer.push(heard);
+      else store.receive(heard);
     });
     try {
       const batches = await storage.load();
       store.state = replay(batches);
       store.batches = store.uniqueBatches(batches);
       loaded = true;
-      for (const batch of buffer) store.receive(batch);
+      for (const heard of buffer) store.receive(heard);
       await store.recovery;
       return store;
     } catch (error) {
@@ -117,10 +120,12 @@ export class PosStore {
     return this.storage.exclusive(() => this.catchUp());
   }
 
-  run(decide: (state: PosState) => CommandBatch): Promise<PosState> {
+  run(decide: (state: PosState) => CommandBatch | null): Promise<PosState> {
     return this.storage.exclusive(async () => {
       await this.catchUp();
-      const snapshot = structuredClone(decide(this.state));
+      const decision = decide(this.state);
+      if (decision === null) return this.state;
+      const snapshot = structuredClone(decision);
       const before = this.state;
       const candidate = applyBatch(before, snapshot);
       if (candidate === before) return this.state;
@@ -161,8 +166,8 @@ export class PosStore {
 
   private async applyUnheardBatches(): Promise<void> {
     if ((await this.storage.count()) === this.batches.length) return;
-    for (const batch of await this.storage.load()) {
-      if (!isKnown(this.state, batch)) this.receive(batch);
+    for (const [position, batch] of (await this.storage.load()).entries()) {
+      if (!isKnown(this.state, batch)) this.receive({ batch, position });
     }
   }
 
@@ -183,16 +188,21 @@ export class PosStore {
     ];
   }
 
-  private receive(batch: CommandBatch): void {
+  private receive(heard: HeardBatch): void {
     if (this.problem) return;
     if (this.recovery) {
-      this.buffered.push(structuredClone(batch));
+      this.buffered.push(heard);
+      return;
+    }
+    const { batch, position } = heard;
+    const inTurn =
+      isKnown(this.state, batch) || position === this.batches.length;
+    if (!inTurn) {
+      this.recover();
       return;
     }
     try {
-      const next = applyBatch(this.state, batch);
-      if (holdsMore(this.state, next)) this.recover();
-      else this.publish(batch, next);
+      this.publish(batch, applyBatch(this.state, batch));
     } catch {
       this.recover();
     }
@@ -206,21 +216,26 @@ export class PosStore {
 
   private async resync(): Promise<void> {
     try {
-      let batches = await this.storage.load();
+      let batches = this.uniqueBatches(await this.storage.load());
       let next = replay(batches);
       while (this.buffered.length > 0) {
-        const heard = this.buffered.splice(0);
-        const applied = heard.reduce(applyBatch, next);
-        if (holdsMore(next, applied)) {
-          batches = await this.storage.load();
-          next = replay(batches);
+        const unseen = this.buffered
+          .splice(0)
+          .filter(({ batch }) => !isKnown(next, batch));
+        const inTurn = unseen.every(
+          ({ position }, index) => position === batches.length + index,
+        );
+        if (inTurn) {
+          const heard = unseen.map(({ batch }) => batch);
+          next = heard.reduce(applyBatch, next);
+          batches.push(...heard);
         } else {
-          batches.push(...heard.filter((batch) => !isKnown(next, batch)));
-          next = applied;
+          batches = this.uniqueBatches(await this.storage.load());
+          next = replay(batches);
         }
       }
       this.state = next;
-      this.batches = this.uniqueBatches(batches);
+      this.batches = batches;
     } catch (cause) {
       this.problem = cause instanceof Error ? cause : new Error(String(cause));
     }

@@ -83,6 +83,7 @@ export type PosEvent =
       type: "sale-closed";
       orderId: string;
       baseCommandId?: string | null;
+      table?: number | null;
       tipCents: number;
       settlement: Settlement;
       totals: OrderTotals;
@@ -103,7 +104,11 @@ export type PosEvent =
       reason: string;
       comandas: { comandaId: string; quantity: number }[];
     }
-  | { type: "cancellation-acknowledged"; comandaId: string }
+  | {
+      type: "cancellation-acknowledged";
+      comandaId: string;
+      cancellationId?: string | null;
+    }
   | {
       type: "sale-voided";
       orderId: string;
@@ -163,7 +168,7 @@ export type Order = {
   header: OrderHeader;
   lines: OrderLine[];
   status: "open" | "paid" | "void";
-  version: number;
+  version: string;
   lastCommandId: string;
   openedAt: string;
   openedBy: Actor;
@@ -183,6 +188,7 @@ export type Comanda = {
   header: OrderHeader;
   lines: ComandaLine[];
   cancelledQuantities: Record<string, number>;
+  cancellationId: string | null;
   acknowledged: { at: string; by: Actor } | null;
   status: PreparationStatus;
   statusHistory: StatusEntry[];
@@ -237,8 +243,8 @@ export function folioFor(folioNumber: number): string {
   return `A-${String(folioNumber).padStart(4, "0")}`;
 }
 
-export function batchFingerprint(batch: CommandBatch): string {
-  return JSON.stringify(batch, (_key, value: unknown) => {
+export function canonicalJson(content: unknown): string {
+  return JSON.stringify(content, (_key, value: unknown) => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
       const record = value as Record<string, unknown>;
       return Object.fromEntries(
@@ -249,6 +255,10 @@ export function batchFingerprint(batch: CommandBatch): string {
     }
     return value;
   });
+}
+
+export function batchFingerprint(batch: CommandBatch): string {
+  return canonicalJson(batch);
 }
 
 function groupOptionEdits(menu: MenuState, groupId: string): GroupOptionEdits {
@@ -304,6 +314,16 @@ function withStatus(
   };
 }
 
+function withCancellation(
+  comanda: Comanda,
+  { commandId, at }: CommandMeta,
+): Comanda {
+  return {
+    ...withStatus(comanda, "cancelled", at),
+    cancellationId: commandId,
+  };
+}
+
 function comesAfter(
   status: PreparationStatus,
   current: PreparationStatus,
@@ -311,6 +331,16 @@ function comesAfter(
   return (
     current !== "cancelled" &&
     PREPARATION_STEPS.indexOf(status) > PREPARATION_STEPS.indexOf(current)
+  );
+}
+
+function acknowledges(
+  { cancellationId }: { cancellationId?: string | null },
+  comanda: Comanda,
+): boolean {
+  return (
+    comanda.status === "cancelled" &&
+    (!cancellationId || cancellationId === comanda.cancellationId)
   );
 }
 
@@ -382,7 +412,7 @@ function applyEvents(
               ...existing,
               header: event.header,
               lines: event.lines,
-              version: existing.version + 1,
+              version: snapshot.commandId,
               lastCommandId: snapshot.commandId,
               updatedAt: snapshot.at,
               updatedBy: snapshot.actor,
@@ -393,7 +423,7 @@ function applyEvents(
               header: event.header,
               lines: event.lines,
               status: "open",
-              version: 1,
+              version: snapshot.commandId,
               lastCommandId: snapshot.commandId,
               openedAt: snapshot.at,
               updatedAt: snapshot.at,
@@ -440,6 +470,7 @@ function applyEvents(
           header: structuredClone(order.header),
           lines: event.lines,
           cancelledQuantities: {},
+          cancellationId: null,
           acknowledged: null,
           status: "queued",
           statusHistory: [{ status: "queued", at: snapshot.at }],
@@ -487,7 +518,7 @@ function applyEvents(
         next.orders[event.orderId] = {
           ...order,
           status: "void",
-          version: order.version + 1,
+          version: snapshot.commandId,
           lastCommandId: snapshot.commandId,
           cancellation: {
             at: snapshot.at,
@@ -498,11 +529,7 @@ function applyEvents(
         for (const comandaId of event.comandaIds) {
           const comanda = comandaIn(next, comandaId);
           if (comanda.status === "served") continue;
-          next.comandas[comandaId] = withStatus(
-            comanda,
-            "cancelled",
-            snapshot.at,
-          );
+          next.comandas[comandaId] = withCancellation(comanda, snapshot);
         }
         break;
       }
@@ -514,7 +541,7 @@ function applyEvents(
         next.orders[event.orderId] = {
           ...order,
           lines: changeQuantity(order.lines, lineId, -quantity),
-          version: order.version + 1,
+          version: snapshot.commandId,
           lastCommandId: snapshot.commandId,
           updatedAt: snapshot.at,
           updatedBy: snapshot.actor,
@@ -546,13 +573,14 @@ function applyEvents(
             (item) => remainingQuantity(comanda, item.lineId) === 0,
           );
           next.comandas[part.comandaId] = nothingLeft
-            ? withStatus(comanda, "cancelled", snapshot.at)
+            ? withCancellation(comanda, snapshot)
             : comanda;
         }
         break;
       }
       case "cancellation-acknowledged": {
         const comanda = comandaIn(next, event.comandaId);
+        if (!acknowledges(event, comanda)) break;
         next.comandas[event.comandaId] = {
           ...comanda,
           acknowledged: comanda.acknowledged ?? {

@@ -303,7 +303,7 @@ describe("both versions of each kind of operation", () => {
       held: { notes: ["Motivo: Se fue"], lines: [], totalCents: null },
     });
     expect(only(afterBoth(open(), [cancelAll], [edit]))).toMatchObject({
-      applied: { notes: ["Cuenta cancelada: Se fue"] },
+      applied: { notes: ["Cuenta cancelada: Se fue", "Mesa 3"] },
     });
 
     const annul = (id: string, reason: string) => (state: PosState) =>

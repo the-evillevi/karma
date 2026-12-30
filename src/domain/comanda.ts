@@ -133,7 +133,13 @@ export function acknowledgeCancellation(
   return {
     ...meta,
     actor: structuredClone(meta.actor),
-    events: [{ type: "cancellation-acknowledged", comandaId: input.comandaId }],
+    events: [
+      {
+        type: "cancellation-acknowledged",
+        comandaId: input.comandaId,
+        cancellationId: comanda.cancellationId,
+      },
+    ],
   };
 }
 

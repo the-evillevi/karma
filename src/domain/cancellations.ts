@@ -18,7 +18,7 @@ import type { PaymentMethod } from "./payment.ts";
 
 export type CancelOrderInput = {
   orderId: string;
-  expectedVersion?: number;
+  expectedVersion?: string;
   reason: string;
 };
 
@@ -41,7 +41,7 @@ function findOrder(state: PosState, orderId: string): Order {
   return state.orders[orderId];
 }
 
-function requireVersion(order: Order, expected: number | undefined): void {
+function requireVersion(order: Order, expected: string | undefined): void {
   if (expected !== undefined && expected !== order.version) {
     throw new CommandRejectedError("account-changed");
   }
@@ -49,7 +49,7 @@ function requireVersion(order: Order, expected: number | undefined): void {
 
 export type CancelLineInput = {
   orderId: string;
-  expectedVersion?: number;
+  expectedVersion?: string;
   lineId: string;
   quantity: number;
   reason: string;

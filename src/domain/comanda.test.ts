@@ -79,6 +79,7 @@ describe("EVL-124 [A] Comandas", () => {
         },
       ],
       cancelledQuantities: {},
+      cancellationId: null,
       acknowledged: null,
       status: "queued",
       statusHistory: [

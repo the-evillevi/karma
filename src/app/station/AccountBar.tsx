@@ -1,9 +1,9 @@
 import { CircleAlert, FilePlus2, ReceiptText } from "lucide-react";
-import { useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Order } from "../../domain/journal.ts";
 import { headerLabel } from "../../domain/order-header.ts";
+import { usePublishedHeight } from "../published-height.ts";
 
 type AccountBarProps = {
   orderId: string | null;
@@ -11,8 +11,6 @@ type AccountBarProps = {
   busy: boolean;
   onStartNew: () => void;
 };
-
-const OFFSET_PROPERTY = "--account-bar-offset";
 
 function accountInEdit(orderId: string | null, account: Order | undefined) {
   if (orderId === null) return { label: "Cuenta nueva", Icon: FilePlus2 };
@@ -23,31 +21,13 @@ function accountInEdit(orderId: string | null, account: Order | undefined) {
   };
 }
 
-function useHeightAsToastOffset() {
-  const observer = useRef<ResizeObserver | null>(null);
-  return useCallback((bar: HTMLElement | null) => {
-    const root = document.documentElement.style;
-    observer.current?.disconnect();
-    observer.current = null;
-    if (!bar) {
-      root.removeProperty(OFFSET_PROPERTY);
-      return;
-    }
-    const publish = () =>
-      root.setProperty(OFFSET_PROPERTY, `${bar.offsetHeight}px`);
-    publish();
-    observer.current = new ResizeObserver(publish);
-    observer.current.observe(bar);
-  }, []);
-}
-
 export function AccountBar({
   orderId,
   account,
   busy,
   onStartNew,
 }: AccountBarProps) {
-  const measure = useHeightAsToastOffset();
+  const measure = usePublishedHeight("--account-bar-offset");
   const { label, Icon } = accountInEdit(orderId, account);
   return (
     <section

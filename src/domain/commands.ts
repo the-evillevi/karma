@@ -7,7 +7,7 @@ import type {
   OrderHeader,
   PosState,
 } from "./journal.ts";
-import { folioFor } from "./journal.ts";
+import { canonicalJson, folioFor } from "./journal.ts";
 import type { OrderLine } from "./order.ts";
 import { missingCustomerFields, trimCustomer } from "./order-header.ts";
 
@@ -100,7 +100,7 @@ export function requireOpen(order: Order): void {
 
 export type SaveOrderInput = {
   orderId: string;
-  expectedVersion?: number | null;
+  expectedVersion?: string | null;
   header: OrderHeader;
   lines: OrderLine[];
 };
@@ -136,7 +136,7 @@ export function saveOrder(
     input.expectedVersion !== undefined &&
     (existing
       ? existing.version !== input.expectedVersion
-      : typeof input.expectedVersion === "number")
+      : input.expectedVersion !== null)
   ) {
     throw new CommandRejectedError("account-changed");
   }
@@ -184,4 +184,28 @@ export function saveOrder(
       },
     ],
   };
+}
+
+export type AccountContent = Pick<Order, "header" | "lines">;
+
+export function sameContent(
+  left: AccountContent,
+  right: AccountContent,
+): boolean {
+  const [one, other] = [left, right].map(({ header, lines }) =>
+    canonicalJson([trimCustomer(header), lines]),
+  );
+  return one === other;
+}
+
+export function saveOrderChanges(
+  state: PosState,
+  meta: CommandMeta,
+  input: SaveOrderInput,
+): CommandBatch | null {
+  const batch = saveOrder(state, meta, input);
+  const existing = Object.hasOwn(state.orders, input.orderId)
+    ? state.orders[input.orderId]
+    : null;
+  return existing && sameContent(existing, input) ? null : batch;
 }

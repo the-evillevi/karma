@@ -1,7 +1,7 @@
 import type { Order } from "../../domain/journal.ts";
 
 export function changedInAnotherTab(
-  openedVersion: number,
+  openedVersion: string,
   current: Order,
 ): string | undefined {
   if (current.status === "paid" || current.sale) {

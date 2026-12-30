@@ -14,7 +14,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 
 export type CloseSaleInput = {
   orderId: string;
-  expectedVersion?: number;
+  expectedVersion?: string;
   tipCents: number;
   payment: PaymentInput;
 };
@@ -56,6 +56,7 @@ export function closeSale(
         type: "sale-closed",
         orderId: input.orderId,
         baseCommandId: order.lastCommandId,
+        table: order.header.table,
         tipCents: input.tipCents,
         settlement,
         totals,

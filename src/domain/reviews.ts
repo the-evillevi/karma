@@ -10,14 +10,20 @@ import type {
   CommandBatch,
   CommandMeta,
   Order,
+  OrderHeader,
   PosEvent,
   PosState,
 } from "./journal.ts";
 import { formatMXN } from "./money.ts";
-import { headerLabel } from "./order-header.ts";
+import {
+  headerLabel,
+  requiredCustomerFields,
+  trimCustomer,
+} from "./order-header.ts";
 import { lineDetail, lineTotalCents } from "./order.ts";
 import type { OrderLine } from "./order.ts";
 import type { PaymentMethod } from "./payment.ts";
+import { tableLabel } from "./tables.ts";
 
 export type VersionLine = {
   key: string;
@@ -32,6 +38,15 @@ export type Version = {
   totalCents: number | null;
 };
 
+export type PaymentSituation =
+  "already-paid" | "paid-later" | "open" | "closed" | "returned";
+
+export type HeldPayment = {
+  amountCents: number;
+  method: PaymentMethod;
+  situation: PaymentSituation;
+};
+
 export type Review = {
   operationId: string;
   account: string;
@@ -40,7 +55,7 @@ export type Review = {
   by: string;
   applied: Version | null;
   held: Version;
-  refund: { amountCents: number; method: PaymentMethod } | null;
+  payment: HeldPayment | null;
 };
 
 export type ChargeUnderReview = {
@@ -76,9 +91,40 @@ function situationOf({ sale, saleVoid, cancellation }: Order): string {
   return `Cobrada con ${method} por ${sale.closedBy.name}`;
 }
 
-function appliedVersion(account: Order, showsKitchen: boolean): Version {
+function tipNote(tipCents: number): string[] {
+  return tipCents > 0 ? [`Incluye propina de ${formatMXN(tipCents)}`] : [];
+}
+
+function headerNotes(header: OrderHeader): string[] {
+  const { phone, address } = trimCustomer(header).customer;
+  const asked = requiredCustomerFields(header.type);
+  return [
+    headerLabel(header),
+    ...(asked.includes("phone") ? [`Teléfono: ${phone}`] : []),
+    ...(asked.includes("address") ? [`Dirección: ${address}`] : []),
+  ];
+}
+
+function currentAccount(state: PosState, account: Order): Order {
+  return state.orders[account.orderId];
+}
+
+function appliedVersion(
+  state: PosState,
+  account: Order,
+  { events }: CommandBatch,
+): Version {
+  const showsKitchen = events.some(({ type }) => type === "comanda-sent");
+  const showsHeader = events.some(({ type }) => type === "order-saved");
+  const then = situationOf(account);
+  const now = situationOf(currentAccount(state, account));
   return {
-    notes: [situationOf(account)],
+    notes: [
+      then,
+      ...tipNote(account.sale?.tipCents ?? 0),
+      ...(showsHeader ? headerNotes(account.header) : []),
+      ...(now === then ? [] : [`Ahora: ${now}`]),
+    ],
     lines: account.lines.map((line) => {
       const captured = capturedLine(line);
       const sent = quantityOf(account.sentQuantities, line.lineId);
@@ -89,7 +135,7 @@ function appliedVersion(account: Order, showsKitchen: boolean): Version {
         detail: [captured.detail, inKitchen].filter(Boolean).join(" · "),
       };
     }),
-    totalCents: totalOf(account.lines),
+    totalCents: account.sale?.settlement.netCents ?? totalOf(account.lines),
   };
 }
 
@@ -105,10 +151,31 @@ function lineNameOnAnyDevice(
         : [],
     ),
   );
-  const line = [...heldEdits, ...(account?.lines ?? [])].find(
+  const cancelled = account?.cancelledLines.map(({ line }) => line) ?? [];
+  const line = [...heldEdits, ...(account?.lines ?? []), ...cancelled].find(
     (candidate) => candidate.lineId === lineId,
   );
   return line?.name ?? "producto";
+}
+
+function heldChargeNote(state: PosState, paymentId: string): string[] {
+  const operation = state.held.find(
+    ({ batch }) => batch.commandId === paymentId,
+  );
+  const charge = operation && chargeOf(operation);
+  if (!charge) return [];
+  const { method, netCents } = charge.settlement;
+  return [
+    `Del cobro de ${formatMXN(netCents)} con ${PAYMENT_METHOD_LABELS[method]}`,
+  ];
+}
+
+function movedFrom(
+  { account }: HeldOperation,
+  table: number | null | undefined,
+): string[] {
+  const moved = table && account && table !== account.header.table;
+  return moved ? [tableLabel(table)] : [];
 }
 
 function described(
@@ -126,7 +193,7 @@ function describeEvent(
   switch (event.type) {
     case "order-saved":
       return described("Edición de la cuenta", {
-        notes: [headerLabel(event.header)],
+        notes: headerNotes(event.header),
         lines: event.lines.map(capturedLine),
         totalCents: totalOf(event.lines),
       });
@@ -146,10 +213,9 @@ function describeEvent(
       const { method, netCents } = event.settlement;
       return described(`Cobro de ${formatMXN(netCents)}`, {
         notes: [
+          ...movedFrom(operation, event.table),
           PAYMENT_METHOD_LABELS[method],
-          ...(event.tipCents > 0
-            ? [`Incluye propina de ${formatMXN(event.tipCents)}`]
-            : []),
+          ...tipNote(event.tipCents),
         ],
         totalCents: netCents,
       });
@@ -173,6 +239,7 @@ function describeEvent(
     case "sale-voided":
       return described("Anulación de la venta", {
         notes: [
+          ...heldChargeNote(state, event.paymentId),
           `Reembolso: ${PAYMENT_METHOD_LABELS[event.refundMethod]}`,
           `Motivo: ${event.reason}`,
         ],
@@ -187,16 +254,42 @@ function describeEvent(
   }
 }
 
-function refundFor(
+function voidedOnItsDevice(state: PosState, paymentId: string): boolean {
+  return state.held.some(({ batch }) =>
+    batch.events.some(
+      (event) => event.type === "sale-voided" && event.paymentId === paymentId,
+    ),
+  );
+}
+
+function paymentSituation(
+  state: PosState,
+  account: Order,
+  paymentId: string,
+): PaymentSituation {
+  if (voidedOnItsDevice(state, paymentId)) return "returned";
+  switch (currentAccount(state, account).status) {
+    case "open":
+      return "open";
+    case "void":
+      return "closed";
+    case "paid":
+      return account.sale ? "already-paid" : "paid-later";
+  }
+}
+
+function heldPayment(
   state: PosState,
   operation: HeldOperation,
-): Review["refund"] {
+): HeldPayment | null {
+  const { account, batch } = operation;
   const charge = chargeOf(operation);
-  const { account } = operation;
-  if (!charge || account?.status !== "paid") return null;
-  if (state.orders[account.orderId].status !== "paid") return null;
-  const { method, netCents } = charge.settlement;
-  return { amountCents: netCents, method };
+  if (!charge || !account) return null;
+  return {
+    amountCents: charge.settlement.netCents,
+    method: charge.settlement.method,
+    situation: paymentSituation(state, account, batch.commandId),
+  };
 }
 
 export function describeReview(
@@ -207,9 +300,6 @@ export function describeReview(
   const parts = batch.events.flatMap(
     (event) => describeEvent(state, operation, event) ?? [],
   );
-  const showsKitchen = batch.events.some(
-    (event) => event.type === "comanda-sent",
-  );
   return {
     operationId: batch.commandId,
     account: account
@@ -218,23 +308,23 @@ export function describeReview(
     what: parts.map(({ what }) => what).join(" y "),
     at: batch.at,
     by: batch.actor.name,
-    applied: account && appliedVersion(account, showsKitchen),
+    applied: account && appliedVersion(state, account, batch),
     held: {
       notes: parts.flatMap(({ held }) => held.notes),
       lines: parts.flatMap(({ held }) => held.lines),
       totalCents:
         parts.flatMap(({ held }) => held.totalCents ?? []).at(-1) ?? null,
     },
-    refund: refundFor(state, operation),
+    payment: heldPayment(state, operation),
   };
 }
 
-function accountInSentence(account: Order | null): string {
-  if (account === null) return "";
-  const { type, table } = account.header;
-  return type === "mesa" && table !== null
-    ? `de la mesa ${table}`
-    : `de la cuenta ${account.folio}`;
+function accountInSentence(
+  account: Order | null,
+  { table = account?.header.table }: HeldCharge,
+): string {
+  if (table) return `de la mesa ${table}`;
+  return account ? `de la cuenta ${account.folio}` : "";
 }
 
 export function chargesUnderReview(
@@ -248,7 +338,7 @@ export function chargesUnderReview(
       {
         operationId: operation.batch.commandId,
         amountCents: charge.settlement.netCents,
-        account: accountInSentence(operation.account),
+        account: accountInSentence(operation.account, charge),
       },
     ];
   });

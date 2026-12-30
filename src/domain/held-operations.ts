@@ -52,6 +52,13 @@ function accountOfHeldComanda(
   return null;
 }
 
+function tookEffect(state: PosState, commandId: string): boolean {
+  return (
+    Object.hasOwn(state.applied, commandId) &&
+    !state.held.some(({ batch }) => batch.commandId === commandId)
+  );
+}
+
 export function operationToHold(
   state: PosState,
   batch: CommandBatch,
@@ -92,8 +99,8 @@ export function operationToHold(
         }
         if (
           event.type === "cancellation-acknowledged" &&
-          comanda.status !== "cancelled" &&
-          !changedHere.has(comanda.orderId)
+          event.cancellationId &&
+          !tookEffect(state, event.cancellationId)
         ) {
           return hold(comanda.orderId);
         }
