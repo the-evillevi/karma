@@ -85,7 +85,7 @@ describe("EVL-123 [D] Cierre de la venta", () => {
     );
     const input = {
       orderId: "o-1",
-      expectedVersion: 1,
+      expectedVersion: "save-1",
       tipCents: 0,
       payment: { method: "cash" as const, receivedCents: 10000 },
     };
@@ -97,7 +97,7 @@ describe("EVL-123 [D] Cierre de la venta", () => {
       closeSale(
         changed,
         meta("close-current", luis),
-        { ...input, expectedVersion: 2 },
+        { ...input, expectedVersion: "edit" },
         IVA,
       ),
     ).not.toThrow();

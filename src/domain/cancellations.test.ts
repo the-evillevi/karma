@@ -283,7 +283,7 @@ describe("EVL-125 [A] Cancelar una cuenta abierta", () => {
       rejectionOf(() =>
         cancelOrder(edited, meta("op-300", admin), {
           orderId: "o-1",
-          expectedVersion: 1,
+          expectedVersion: "save",
           reason: "El cliente se fue",
         }),
       ),
@@ -330,7 +330,7 @@ describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
     expect(order.lines).toEqual(linesOf([latte]));
     expect(orderTotals(order.lines, IVA).totalCents).toBe(6500);
     expect(order.sentQuantities).toEqual({ l1: 1 });
-    expect(order.version).toBe(before.orders["o-1"].version + 1);
+    expect(order.version).toBe("op-310");
     expect(order.cancelledLines).toEqual([
       {
         line: linesOf([latte])[0],
@@ -465,7 +465,7 @@ describe("EVL-125 [B] Cancelar partidas enviadas a cocina", () => {
     expect(attempt({}, luis)).toBe("not-allowed");
     expect(attempt({}, sofi)).toBe("not-allowed");
     expect(attempt({ reason: " " })).toBe("reason-required");
-    expect(attempt({ expectedVersion: 9 })).toBe("account-changed");
+    expect(attempt({ expectedVersion: "otra" })).toBe("account-changed");
     for (const quantity of [0, -1, 0.5, 3, NaN]) {
       expect(attempt({ quantity })).toBe("invalid-cancel-quantity");
     }

@@ -278,7 +278,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       Object.values(state.orders).map((order) => ({
         folio: order.folio,
         status: order.status,
-        version: order.version,
         quantities: order.lines.map((line) => line.quantity),
         sent: order.sentQuantities,
         totalCents: order.sale?.totals.totalCents,
@@ -291,7 +290,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0001",
         status: "open",
-        version: 3,
         quantities: [2, 1],
         sent: { l1: 2, l2: 1 },
         cancelled: [1],
@@ -299,7 +297,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0002",
         status: "paid",
-        version: 1,
         quantities: [2],
         sent: { l1: 2 },
         totalCents: 2 * latte.priceCents,
@@ -309,7 +306,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0003",
         status: "void",
-        version: 1,
         quantities: [1],
         sent: {},
         totalCents: americano.priceCents,
@@ -320,7 +316,6 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
       {
         folio: "A-0004",
         status: "void",
-        version: 2,
         quantities: [2],
         sent: { l1: 2 },
         reason: "El cliente se fue",

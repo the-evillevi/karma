@@ -11,7 +11,7 @@ import {
   timeInStatus,
   urgency,
 } from "./comanda.ts";
-import { saveOrder } from "./commands.ts";
+import { saveOrder, saveOrderChanges } from "./commands.ts";
 import { pendingReviews } from "./held-operations.ts";
 import { applyBatch, emptyState, replay } from "./journal.ts";
 import type {
@@ -36,6 +36,7 @@ import {
   meta,
   received,
   sofi,
+  rejectionOf,
   teNegro,
 } from "./testing.ts";
 
@@ -331,6 +332,60 @@ describe("EVL-206 [A] Detectar el conflicto y conservar las dos versiones", () =
   });
 });
 
+describe("saving on top of a version from another device", () => {
+  it("refuses a draft based on an edit that was held, even at the same count of changes", () => {
+    const known = journalOf(emptyState(), [save("abrir", [americano])]);
+    const phone = capturedOn(
+      "telefono",
+      known,
+      save("latte", [americano], [latte]),
+    );
+    const { version } = replay([...known, ...phone]).orders["o-1"];
+    const synced = replay([
+      ...known,
+      ...capturedOn("tablet", known, save("brownie", [americano], [brownie])),
+      ...phone,
+    ]);
+    expect(
+      rejectionOf(() =>
+        saveOrder(synced, meta("te", luis), {
+          orderId: "o-1",
+          expectedVersion: version,
+          header: mesa(3),
+          lines: linesOf([americano], [latte], [teNegro]),
+        }),
+      ),
+    ).toBe("account-changed");
+  });
+
+  it("records nothing when the account already has that content", () => {
+    const state = replay(
+      journalOf(emptyState(), [
+        save("abrir", [americano, 2, [], "sin azúcar"]),
+      ]),
+    );
+    const again = (quantity: number) =>
+      saveOrderChanges(state, meta("otra", luis), {
+        orderId: "o-1",
+        expectedVersion: "abrir",
+        header: mesa(3),
+        lines: linesOf([americano, quantity, [], "sin azúcar"]),
+      });
+    expect(again(2)).toBeNull();
+    expect(again(3)?.events[0].type).toBe("order-saved");
+    expect(
+      rejectionOf(() =>
+        saveOrderChanges(state, meta("otra", luis), {
+          orderId: "o-1",
+          expectedVersion: "vieja",
+          header: mesa(3),
+          lines: linesOf([americano, 2, [], "sin azúcar"]),
+        }),
+      ),
+    ).toBe("account-changed");
+  });
+});
+
 describe("what counts as a change to the account", () => {
   const changes: Record<string, (state: PosState) => CommandBatch> = {
     save: save("cambio", [latte], [brownie]),
@@ -452,6 +507,59 @@ describe("comandas that two devices moved at the same time", () => {
       { comandaId: "c-1", status: "queued", acknowledged: null },
     ]);
     expect(heldIds(state)).toEqual(["cancelar", "visto"]);
+  });
+
+  it("does not acknowledge a cancellation nobody in the kitchen has seen", () => {
+    const state = replay([
+      ...sent(),
+      ...capturedOn("tablet", sent(), (known) => ({
+        ...cancelAll(known),
+        commandId: "cancelar-primero",
+      })),
+      ...capturedOn("telefono", sent(), cancelAll, acknowledge("visto", sofi)),
+    ]);
+    expect(kitchenComandas(state)).toMatchObject([
+      { comandaId: "c-1", status: "cancelled", acknowledged: null },
+    ]);
+    expect(heldIds(state)).toEqual(["cancelar", "visto"]);
+  });
+
+  it("has nothing to review when the acknowledged comanda was already served", () => {
+    const state = replay([
+      ...sent(),
+      ...capturedOn(
+        "cocina",
+        sent(),
+        advance("1", "c-1", "preparing"),
+        advance("2", "c-1", "ready"),
+        advance("3", "c-1", "served"),
+      ),
+      ...capturedOn("caja", sent(), cancelAll, acknowledge("visto", sofi)),
+    ]);
+    expect(pendingReviews(state)).toEqual([]);
+    expect(state.comandas["c-1"]).toMatchObject({
+      status: "served",
+      acknowledged: null,
+    });
+  });
+
+  it("applies acknowledgements recorded before they named their cancellation", () => {
+    const cancelled = [...sent(), ...capturedOn("tablet", sent(), cancelAll)];
+    const [{ events, ...rest }] = capturedOn(
+      "tablet",
+      cancelled,
+      acknowledge("visto", sofi),
+    );
+    const old = {
+      ...rest,
+      events: events.map(() => ({
+        type: "cancellation-acknowledged" as const,
+        comandaId: "c-1",
+      })),
+    };
+    const state = replay([...cancelled, old]);
+    expect(state.comandas["c-1"].acknowledged?.by.name).toBe("Sofi");
+    expect(pendingReviews(state)).toEqual([]);
   });
 
   it("keeps the first acknowledgement", () => {

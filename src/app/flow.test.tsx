@@ -132,13 +132,73 @@ describe("Review regressions", () => {
         ),
       );
       expect(app.store.getState().orders.o.lines[0].quantity).toBe(2);
-      expect(app.store.getState().orders.o.version).toBe(2);
+      expect(app.store.getState().orders.o.version).toBe("other");
       expect(loadDraft().lines[0].quantity).toBe(1);
-      expect(loadDraft().baseVersion).toBe(1);
+      expect(loadDraft().baseVersion).toBe("seed");
     } finally {
       app.store.close();
       other.close();
     }
+  });
+
+  it("un borrador capturado antes de actualizar pide abrir la cuenta de nuevo", async () => {
+    const seed = saveOrder(emptyState(), meta("seed", luis), {
+      orderId: "o",
+      header: mesa(3),
+      lines: linesOf([americano]),
+    });
+    window.sessionStorage.setItem(
+      "karma.draft.v3",
+      JSON.stringify({
+        orderId: "o",
+        baseVersion: 1,
+        header: mesa(3),
+        lines: linesOf([americano], [brownie]),
+      }),
+    );
+    await renderApp(<App />, {
+      as: "barra",
+      storage: createMemoryStorage([seed]),
+    });
+    expect(panel().getByText("Brownie")).toBeDefined();
+    await click(button("Guardar cuenta"));
+    await waitFor(() =>
+      expect(avisos().getByRole("alert").textContent).toContain(
+        "Esta cuenta cambió en otra pantalla.",
+      ),
+    );
+  });
+
+  it("cobrar o enviar una cuenta sin cambios no la guarda otra vez", async () => {
+    const seed = saveOrder(emptyState(), meta("seed", luis), {
+      orderId: "o",
+      header: mesa(3),
+      lines: linesOf([americano]),
+    });
+    const app = await renderApp(<App />, {
+      as: "barra",
+      storage: createMemoryStorage([seed]),
+    });
+    const recorded = () =>
+      app.store
+        .pendingBatches()
+        .flatMap(({ events }) => events.map(({ type }) => type))
+        .filter((type) => type !== "user-created");
+    goTo("#/cuentas");
+    await click(button("Abrir"));
+    await screen.findByRole("heading", { name: "Cuenta A-0001" });
+    await click(button("Enviar comanda"));
+    await screen.findByText("Comanda de A-0001 enviada a cocina");
+    expect(recorded()).toEqual(["order-saved", "comanda-sent"]);
+
+    goTo("#/cuentas");
+    await click(button("Abrir"));
+    await click(button("Cobrar · $50.00"));
+    const checkout = within(await screen.findByRole("dialog"));
+    await click(checkout.getByRole("radio", { name: "Tarjeta manual" }));
+    await click(checkout.getByRole("button", { name: "Registrar pago" }));
+    await screen.findByRole("article", { name: "Ticket A-0001" });
+    expect(recorded()).toEqual(["order-saved", "comanda-sent", "sale-closed"]);
   });
 
   it("el cobro sigue la cuenta actual y pide revisar si cambió", async () => {
@@ -195,7 +255,7 @@ describe("Review regressions", () => {
 
   it("la app avisa cuando la pantalla quedó desactualizada", async () => {
     const backing = createMemoryStorage();
-    let deliver!: (batch: CommandBatch) => void;
+    let deliver!: (batch: CommandBatch, position: number) => void;
     const storage: JournalStorage = {
       ...backing,
       subscribe: (listener) => {
@@ -207,7 +267,7 @@ describe("Review regressions", () => {
     const invalid = fromNewerVersion("invalid");
     await backing.append(invalid);
     await act(async () => {
-      deliver(invalid);
+      deliver(invalid, 1);
     });
     expect(
       await screen.findByRole("heading", {
@@ -875,7 +935,7 @@ describe("EVL-194 [B] La cuenta en edición siempre visible", () => {
       "karma.draft.v3",
       JSON.stringify({
         orderId: "not-here-yet",
-        baseVersion: 1,
+        baseVersion: "guardar",
         header: mesa(3),
         lines: linesOf([latte]),
       }),

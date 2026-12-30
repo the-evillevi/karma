@@ -198,20 +198,22 @@ export function describeJournalStorage(
     it("notifies subscribers of batches appended in another tab", async () => {
       const subject = await make();
       const other = await subject.secondTab();
-      const heard: CommandBatch[] = [];
-      const unsubscribe = subject.storage.subscribe((batch) =>
-        heard.push(batch),
+      const heard: [CommandBatch, number][] = [];
+      const own = batchOf("op-0", "10:00");
+      await subject.storage.append(own);
+      const unsubscribe = subject.storage.subscribe((batch, position) =>
+        heard.push([batch, position]),
       );
       const first = batchOf("op-1", "10:05");
       await other.append(first);
-      await eventually(() => expect(heard).toEqual([first]));
+      await eventually(() => expect(heard).toEqual([[first, 1]]));
 
       unsubscribe();
       await other.append(batchOf("op-2", "10:06"));
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(heard).toEqual([first]);
+      expect(heard).toEqual([[first, 1]]);
       await eventually(async () =>
-        expect(await subject.storage.load()).toHaveLength(2),
+        expect(await subject.storage.load()).toHaveLength(3),
       );
       await subject.cleanup();
     });

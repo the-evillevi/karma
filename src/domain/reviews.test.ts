@@ -18,6 +18,7 @@ import {
   brownie,
   capturedOn,
   catalog,
+  entrega,
   journalOf,
   latte,
   linesOf,
@@ -112,7 +113,11 @@ describe("EVL-206 [B] Lista de lo que requiere revisión", () => {
           lines: [],
           totalCents: 5000,
         },
-        refund: { amountCents: 5000, method: "card" },
+        payment: {
+          amountCents: 5000,
+          method: "card",
+          situation: "already-paid",
+        },
       },
     ]);
   });
@@ -224,7 +229,7 @@ describe("both versions of each kind of operation", () => {
       account: "A-0001 · Mesa 3",
       what: "Edición de la cuenta",
       by: "Sofi",
-      applied: { notes: ["Cuenta abierta"], totalCents: 8800 },
+      applied: { notes: ["Cuenta abierta", "Mesa 3"], totalCents: 8800 },
       held: {
         notes: ["Mesa 5"],
         lines: [
@@ -233,7 +238,7 @@ describe("both versions of each kind of operation", () => {
         ],
         totalCents: 20000,
       },
-      refund: null,
+      payment: null,
     });
   });
 
@@ -252,7 +257,7 @@ describe("both versions of each kind of operation", () => {
         notes: ["Tarjeta manual", "Incluye propina de $5.00"],
         totalCents: 5500,
       },
-      refund: null,
+      payment: { amountCents: 5500, method: "card", situation: "open" },
     });
   });
 
@@ -350,16 +355,147 @@ describe("both versions of each kind of operation", () => {
     });
   });
 
-  it("does not ask to return a second charge when the first was voided later", () => {
-    const state = chargedTwice();
-    const voided = applyBatch(
-      state,
-      voidSale(state, meta("anular", admin, "11:00"), {
+  it("names a product that the applied cancellation removed", () => {
+    const quit = (id: string) => (state: PosState) =>
+      cancelLine(state, meta(id, admin), {
         orderId: "o-1",
-        refundMethod: "cash",
+        lineId: "l2",
+        quantity: 1,
         reason: "Se equivocó",
-      }),
+      });
+    const known = journalOf(emptyState(), [
+      save("abrir", [americano], [brownie]),
+      send("envio", "c-1"),
+    ]);
+    expect(
+      only(afterBoth(known, [quit("quitar-1")], [quit("quitar-2")])).held.lines,
+    ).toMatchObject([{ text: "1 × Brownie" }]);
+  });
+
+  it("shows the paid amount with its tip on both sides", () => {
+    const review = only(
+      afterBoth(
+        open(),
+        [charge("efectivo", "cash", ana, 1000)],
+        [charge("tarjeta", "card")],
+      ),
     );
-    expect(only(voided).refund).toBeNull();
+    expect(review.applied).toMatchObject({
+      notes: ["Cobrada con Efectivo por Ana", "Incluye propina de $10.00"],
+      totalCents: 6000,
+    });
+    expect(review.held.totalCents).toBe(5000);
+  });
+
+  it("shows phone and address when they are part of the edit", () => {
+    const at = (address: string) => entrega("Ana", "555 123", address);
+    const review = only(
+      afterBoth(
+        open(at("Calle 1")),
+        [saveAs("brownie", at("Calle 1"), [americano], [brownie])],
+        [saveAs("direccion", at("Calle 99"), [americano])],
+      ),
+    );
+    expect(review.applied?.notes).toEqual([
+      "Cuenta abierta",
+      "Entrega · Ana",
+      "Teléfono: 555 123",
+      "Dirección: Calle 1",
+    ]);
+    expect(review.held.notes).toEqual([
+      "Entrega · Ana",
+      "Teléfono: 555 123",
+      "Dirección: Calle 99",
+    ]);
+  });
+
+  it("names the table where the charge was made, even if the account moved", () => {
+    const state = afterBoth(
+      open(),
+      [saveAs("mover", mesa(5), [americano])],
+      [charge("cobro", "card")],
+    );
+    expect(chargesUnderReview(state, luis.userId)).toMatchObject([
+      { account: "de la mesa 3" },
+    ]);
+    expect(only(state)).toMatchObject({
+      account: "A-0001 · Mesa 5",
+      held: { notes: ["Mesa 3", "Tarjeta manual"] },
+    });
+  });
+});
+
+describe("what to do with a held payment", () => {
+  const annul =
+    (id: string, refundMethod: PaymentMethod) => (state: PosState) =>
+      voidSale(state, meta(id, admin, "11:00"), {
+        orderId: "o-1",
+        refundMethod,
+        reason: "Se equivocó",
+      });
+  const reviewOf = (state: PosState, operationId: string) =>
+    reviewsOf(state).find((review) => review.operationId === operationId);
+
+  it("keeps the second charge in sight when the first is voided later", () => {
+    const state = chargedTwice();
+    const voided = applyBatch(state, annul("anular", "cash")(state));
+    expect(reviewOf(voided, "tarjeta")).toMatchObject({
+      applied: {
+        notes: [
+          "Cobrada con Efectivo por Ana",
+          "Ahora: Venta anulada: Se equivocó",
+        ],
+      },
+      payment: { amountCents: 5000, method: "card", situation: "closed" },
+    });
+  });
+
+  it("does not ask to return a charge its own device already voided", () => {
+    const state = afterBoth(
+      open(),
+      [charge("efectivo", "cash", ana)],
+      [charge("tarjeta", "card"), annul("anular", "card")],
+    );
+    expect(reviewOf(state, "tarjeta")?.payment?.situation).toBe("returned");
+    expect(reviewOf(state, "anular")).toMatchObject({
+      what: "Anulación de la venta",
+      held: {
+        notes: [
+          "Del cobro de $50.00 con Tarjeta manual",
+          "Reembolso: Tarjeta manual",
+          "Motivo: Se equivocó",
+        ],
+      },
+    });
+  });
+
+  it("warns when the account was charged after the held payment", () => {
+    const known = open();
+    const server = [
+      ...known,
+      ...capturedOn("telefono", known, save("latte", [americano], [latte])),
+      ...capturedOn("tablet", known, charge("cobro-1", "card")),
+    ];
+    const state = replay([
+      ...server,
+      ...capturedOn("telefono", server, (current) =>
+        closeSale(
+          current,
+          meta("cobro-2", ana, "10:40"),
+          {
+            orderId: "o-1",
+            tipCents: 0,
+            payment: { method: "cash", receivedCents: 11500 },
+          },
+          catalog.taxRateBps,
+        ),
+      ),
+    ]);
+    expect(reviewOf(state, "cobro-1")).toMatchObject({
+      applied: {
+        notes: ["Cuenta abierta", "Ahora: Cobrada con Efectivo por Ana"],
+      },
+      payment: { situation: "paid-later" },
+    });
   });
 });
