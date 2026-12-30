@@ -2,6 +2,8 @@ import type { BrowserContext } from "@playwright/test";
 
 export const SUPABASE_URL = "https://karma.supabase.test";
 export const AUTHORIZED_DEVICE = "test-results/authorized-device.json";
+export const AUTHORIZED_PREVIEW = "test-results/authorized-preview.json";
+export const PREVIEW_SITE = "http://localhost:4174";
 export const NEW_DEVICE = { cookies: [], origins: [] };
 
 export const BUSINESS = {

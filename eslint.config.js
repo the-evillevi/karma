@@ -176,6 +176,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "dist-preview/**",
       "playwright-report/**",
       "test-results/**",
       "node_modules/**",
