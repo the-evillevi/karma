@@ -240,16 +240,139 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     expect(limited).toEqual([true]);
   });
 
-  it("hears a session kept by another tab", async () => {
+  it("hears a session kept or lost in another tab, not its renewals", async () => {
     supabase({ refresh: unreachable });
     const connection = connectSupabase(config);
     const heard = vi.fn();
     const stop = connection.subscribe(heard);
-    window.dispatchEvent(new StorageEvent("storage", { key: SESSION_KEY }));
+    const otherTab = (oldValue: string | null, newValue: string | null) =>
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: SESSION_KEY, oldValue, newValue }),
+      );
+    otherTab(null, "{}");
     expect(heard).toHaveBeenCalledTimes(1);
+    otherTab("{}", '{"renewed":true}');
+    expect(heard).toHaveBeenCalledTimes(1);
+    otherTab("{}", null);
+    expect(heard).toHaveBeenCalledTimes(2);
     stop();
-    window.dispatchEvent(new StorageEvent("storage", { key: SESSION_KEY }));
-    expect(heard).toHaveBeenCalledTimes(1);
+    otherTab(null, "{}");
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  const renewed = () =>
+    answer(200, {
+      access_token: accessToken(now() + 3600),
+      token_type: "bearer",
+      expires_in: 3600,
+      refresh_token: "renovado",
+      user: { id: carlos.accountId, email: carlos.email },
+    });
+  const savedSession = () =>
+    JSON.parse(window.localStorage.getItem(SESSION_KEY) ?? "null") as {
+      access_token: string;
+      refresh_token: string;
+    } | null;
+
+  it("renews an expired session without announcing a change", async () => {
+    supabase({ refresh: unreachable });
+    await connectedDevice();
+    expireSession();
+    const requests = supabase({ refresh: renewed });
+    const reopened = connectSupabase(config);
+    const heard = vi.fn();
+    const stop = reopened.subscribe(heard);
+    expect(await reopened.accountId()).toBe(carlos.accountId);
+    expect(await reopened.accountId()).toBe(carlos.accountId);
+    expect(requests).toEqual(["/auth/v1/token?grant_type=refresh_token"]);
+    expect(savedSession()?.refresh_token).toBe("renovado");
+    expect(heard).not.toHaveBeenCalled();
+    stop();
+  });
+
+  function supabaseThatExpires(refresh: () => Response) {
+    const tokens: (string | null)[] = [];
+    let renewals = 0;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/auth/v1/token")) {
+          renewals += 1;
+          return refresh();
+        }
+        tokens.push(new Headers(init?.headers).get("authorization"));
+        return tokens.length === 1
+          ? answer(401, { code: "PGRST303", message: "JWT expired" })
+          : answer(200, "accepted");
+      },
+    );
+    return { tokens, renewals: () => renewals };
+  }
+
+  const sale = paidAccounts(1)[0];
+
+  it("renews the session when Supabase says it expired, even if the clock is behind", async () => {
+    supabase({ refresh: unreachable });
+    const connection = await connectedDevice();
+    const { tokens, renewals } = supabaseThatExpires(renewed);
+    expect(await connection.push(sale)).toBe("accepted");
+    expect(renewals()).toBe(1);
+    expect(tokens).toHaveLength(2);
+    expect(tokens[1]).toBe(`Bearer ${savedSession()?.access_token}`);
+  });
+
+  it("[A] Sin sesión válida se sigue vendiendo", async () => {
+    supabase({ refresh: unreachable });
+    const connection = await connectedDevice();
+    const heard = vi.fn();
+    const stop = connection.subscribe(heard);
+    supabaseThatExpires(() =>
+      answer(400, { error_code: "refresh_token_not_found", msg: "no" }),
+    );
+    await expect(connection.push(sale)).rejects.toBeDefined();
+    expect(connection.isConnected()).toBe(false);
+    expect(heard).toHaveBeenCalled();
+    stop();
+  });
+
+  it.each([
+    ["no tokens", () => answer(200, { status: "temporarily unavailable" })],
+    ["a wrong key", () => answer(401, { message: "Invalid API key" })],
+    ["too many requests", () => answer(429, { error_code: "over_limit" })],
+  ])("keeps the session when a renewal answers %s", async (_name, refresh) => {
+    supabase({ refresh: unreachable });
+    await connectedDevice();
+    expireSession();
+    supabase({ refresh });
+    vi.useFakeTimers({ now: Date.now(), shouldAdvanceTime: true });
+    try {
+      const reopened = connectSupabase(config);
+      const asked = reopened.accountId();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await asked).toBeNull();
+      expect(reopened.isConnected()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[C] Reconectar envía cada operación una sola vez", async () => {
+    supabase({ refresh: unreachable });
+    await connectedDevice();
+    expireSession();
+    vi.useFakeTimers({ now: Date.now(), shouldAdvanceTime: true });
+    try {
+      const reopened = connectSupabase(config);
+      const offline = reopened.accountId();
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(await offline).toBeNull();
+
+      supabase({ refresh: renewed });
+      window.dispatchEvent(new Event("online"));
+      expect(await reopened.accountId()).toBe(carlos.accountId);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -318,6 +441,8 @@ describe("EVL-208 [B] Llamadas a Supabase", () => {
     ["an error", () => answer(400, { code: "22P02", message: "no" })],
     ["too many requests", () => answer(429, { message: "slow down" })],
     ["an unknown answer", () => answer(200, "tal vez")],
+    ["a list with a confirmation", () => answer(200, ["accepted"])],
+    ["a list with a letter", () => answer(200, ["B"])],
     [
       "the page of a Wi-Fi network",
       () =>

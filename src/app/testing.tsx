@@ -1,13 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { onTestFinished } from "vitest";
 import type {
   Authenticate,
   BusinessConnection,
 } from "../data/business-account.ts";
 import { Backup } from "../data/backup.ts";
 import { carlos, fakeConnection } from "../data/fake-connection.ts";
-import { fakeServer } from "../data/fake-server.ts";
 import type { SyncServer } from "../data/sync.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
@@ -101,17 +101,16 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const store = await PosStore.open(storage);
   const business =
     options.business ?? fakeConnection({ authenticate: options.authenticate });
-  const backup = new Backup({
-    store,
-    business,
-    server: options.server ?? fakeServer(),
-    metaFor: commandMeta,
-  });
+  if (options.server) {
+    const { server } = options;
+    onTestFinished(
+      new Backup({ store, business, server, metaFor: commandMeta }).start(),
+    );
+  }
   const view = render(
     <AppProvider
       store={store}
       business={business}
-      backup={backup}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

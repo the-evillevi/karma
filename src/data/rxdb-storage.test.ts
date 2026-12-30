@@ -20,7 +20,7 @@ import {
   meta,
   paidAccounts,
 } from "../domain/testing.ts";
-import { batchesSchema as schema, createRxdbStorage } from "./rxdb-storage.ts";
+import { createRxdbStorage } from "./rxdb-storage.ts";
 import type { RxdbJournalStorage } from "./rxdb-storage.ts";
 import { describeJournalStorage } from "./storage-contract.ts";
 
@@ -114,14 +114,42 @@ const charge =
     );
 
 describe("a device that already had Karma", () => {
+  const schemaBeforeBackup = {
+    version: 0,
+    primaryKey: "commandId",
+    type: "object",
+    properties: {
+      commandId: { type: "string", maxLength: 100 },
+      seq: {
+        type: "integer",
+        minimum: 0,
+        maximum: 9007199254740991,
+        multipleOf: 1,
+      },
+      at: { type: "string" },
+      batch: { type: "object", additionalProperties: true },
+    },
+    required: ["commandId", "seq", "at", "batch"],
+    indexes: ["seq"],
+  };
+  const tablesBeforeBackup: CommandBatch = {
+    commandId: "mesas-1",
+    at: "2026-12-20T09:15:00.000-06:00",
+    actor: { userId: "cuenta-carlos", name: "Carlos", role: "admin" },
+    deviceId: "dev-7f3a",
+    events: [{ type: "tables-configured", count: 12 }],
+  };
+
   it("[C] Se envía también lo capturado antes de este cambio", async () => {
     const name = `antes${randomUUID().replaceAll("-", "")}`;
     const storage = wrappedValidateAjvStorage({
       storage: getRxStorageMemory(),
     });
-    const batches = paidAccounts(2);
+    const batches = [tablesBeforeBackup, ...paidAccounts(2)];
     const previous = await createRxDatabase({ name, storage });
-    await previous.addCollections({ command_batches: { schema } });
+    await previous.addCollections({
+      command_batches: { schema: schemaBeforeBackup },
+    });
     for (const [seq, batch] of batches.entries()) {
       const { commandId, at } = batch;
       await previous.command_batches.insert({ commandId, seq, at, batch });

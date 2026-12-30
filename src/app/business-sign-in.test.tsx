@@ -85,7 +85,7 @@ describe("EVL-118 [D] Cuenta del negocio", () => {
     const saved = await storage.load();
     expect(
       saved.flatMap(({ events }) => events.map(({ type }) => type)),
-    ).toEqual(["user-created", "device-registered"]);
+    ).toEqual(["user-created"]);
     expect(JSON.stringify(saved)).not.toContain('"7391"');
 
     await userEvent.click(screen.getByRole("button", { name: "Salir" }));

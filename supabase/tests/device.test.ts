@@ -9,6 +9,7 @@ import {
   database,
   newAccount,
   operationsOf,
+  storedOperations,
   publishableKey,
   url,
 } from "./server.ts";
@@ -88,16 +89,9 @@ describe("EVL-208 Karma con un Supabase real", () => {
     await karma.business.authenticate(carlos.email, carlos.password);
     await karma.business.keepSession(carlos.id);
     await carlos.client.auth.signOut({ scope: "global" });
-    const key = "karma.session.v1";
-    const session = JSON.parse(window.localStorage.getItem(key) ?? "{}");
-    window.localStorage.setItem(
-      key,
-      JSON.stringify({ ...session, expires_at: 1 }),
-    );
-
     await karma.backup.send();
     expect(karma.business.isConnected()).toBe(false);
     expect(karma.store.hasPending()).toBe(true);
-    expect(await operationsOf(await newAccount())).toEqual([]);
+    expect(await storedOperations(carlos)).toBe(0);
   });
 });

@@ -107,13 +107,20 @@ async function device(
   };
 }
 
+type Device = Awaited<ReturnType<typeof device>>;
+
+async function connect({ business, backup }: Device) {
+  await business.keepSession(ACCOUNT);
+  await backup.register();
+}
+
 describe("EVL-208 [B] Registro del dispositivo", () => {
   it("[B] Cada dispositivo usa su propia letra", async () => {
     const server = fakeServer();
     const tablet = await device("tablet", server);
     const phone = await device("telefono", server);
-    await tablet.backup.connect(ACCOUNT);
-    await phone.backup.connect(ACCOUNT);
+    await connect(tablet);
+    await connect(phone);
     expect(await phone.newAccount()).toBe("B-0001");
     expect(await tablet.newAccount()).toBe("A-0001");
   });
@@ -122,10 +129,10 @@ describe("EVL-208 [B] Registro del dispositivo", () => {
     const server = fakeServer();
     await server.registerDevice("tablet");
     const phone = await device("telefono", server);
-    await phone.backup.connect(ACCOUNT);
+    await connect(phone);
     await phone.newAccount();
     phone.business.closeSession();
-    await phone.backup.connect(ACCOUNT);
+    await connect(phone);
     expect(await phone.newAccount()).toBe("B-0002");
     const registrations = phone.store
       .pendingBatches()
@@ -140,7 +147,7 @@ describe("EVL-208 [B] Registro del dispositivo", () => {
       device("telefono-1", server),
       device("telefono-2", server),
     ]);
-    await Promise.all(phones.map(({ backup }) => backup.connect(ACCOUNT)));
+    await Promise.all(phones.map(connect));
     const folios = await Promise.all(phones.map((phone) => phone.newAccount()));
     expect(folios.sort()).toEqual(["A-0001", "B-0001"]);
   });
@@ -150,7 +157,7 @@ describe("EVL-208 [B] Registro del dispositivo", () => {
     await server.registerDevice("tablet");
     const phone = await device("telefono", server);
     server.setReachable(false);
-    await phone.backup.connect(ACCOUNT);
+    await connect(phone);
     expect(phone.business.isConnected()).toBe(true);
     expect(await phone.newAccount()).toBe("A-0001");
 
@@ -169,14 +176,14 @@ describe("EVL-208 [B] Registro del dispositivo", () => {
 
   it("does not register a device that cannot be recognised", async () => {
     const phone = await device(UNKNOWN_DEVICE);
-    await phone.backup.connect(ACCOUNT);
+    await connect(phone);
     expect(phone.server.devices).toEqual([]);
     expect(folioLetterOf(phone.store.getState(), UNKNOWN_DEVICE)).toBeNull();
   });
 
   it("signs the registration with the business account", async () => {
     const phone = await device("telefono");
-    await phone.backup.connect(ACCOUNT);
+    await connect(phone);
     expect(phone.store.pendingBatches().at(-1)).toMatchObject({
       deviceId: "telefono",
       actor: { userId: ACCOUNT, name: "Carlos", role: "admin" },
@@ -192,7 +199,7 @@ const idsOf = (batches: readonly CommandBatch[]) =>
 
 async function registeredDevice(server = fakeServer()) {
   const tablet = await device("tablet", server);
-  await tablet.backup.connect(ACCOUNT);
+  await connect(tablet);
   await tablet.backup.send();
   server.pushed.length = 0;
   return tablet;
@@ -280,7 +287,7 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     );
     const before = [...known, ...open];
     const tablet = await device("tablet", fakeServer(), before);
-    await tablet.backup.connect(ACCOUNT);
+    await connect(tablet);
     await tablet.backup.send();
 
     expect(tablet.server.log().slice(0, before.length)).toEqual(before);
@@ -359,6 +366,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("EVL-208 [C] Dos pestañas", () => {
+  it("does not send what the other tab confirmed while this one hears late", async () => {
+    const tablet = await registeredDevice();
+    const held: (() => void)[] = [];
+    let late = false;
+    const store = await PosStore.open({
+      ...tablet.storage,
+      subscribe: (listener) =>
+        tablet.storage.subscribe((...heard) => {
+          if (late) held.push(() => listener(...heard));
+          else listener(...heard);
+        }),
+    });
+    const otherTab = new Backup({
+      store,
+      server: tablet.server,
+      business: {
+        ...tablet.business,
+        accountId: async () => {
+          for (const hear of held.splice(0)) hear();
+          return ACCOUNT;
+        },
+      },
+      metaFor: (actor) => ({ ...meta("sin-usar", actor), deviceId: "tablet" }),
+    });
+    await tablet.newAccount();
+    late = true;
+    await tablet.newAccount();
+    await tablet.backup.send();
+    expect(store.hasPending()).toBe(true);
+    await otherTab.send();
+    expect(tablet.server.pushed).toHaveLength(2);
+    expect(store.hasPending()).toBe(false);
+  });
+});
+
 describe("EVL-208 [C] Cuándo se envía", () => {
   const HALF_MINUTE = 30_000;
   let stop = () => {};
@@ -423,6 +466,15 @@ describe("EVL-208 [C] Cuándo se envía", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(tablet.store.hasPending()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("checks the session on opening even with nothing to send", async () => {
+    const tablet = await startedDevice();
+    expect(tablet.store.hasPending()).toBe(false);
+    const accountId = vi.spyOn(tablet.business, "accountId");
+    stop = tablet.backup.start();
+    await settled();
+    expect(accountId).toHaveBeenCalled();
   });
 
   it("stops sending when it is told to", async () => {

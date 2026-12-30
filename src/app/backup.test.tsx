@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { fakeServer } from "../data/fake-server.ts";
 import { createMemoryStorage } from "../data/pos-store.ts";
 import type { PosStore } from "../data/pos-store.ts";
 import { closedSales } from "../domain/checkout.ts";
@@ -116,10 +117,12 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
       authenticate: async () => other,
       kept: null,
     });
+    const server = fakeServer();
     const { store } = await renderApp(<App />, {
       storage: deviceWithSales(),
       users: CAFE_USERS,
       business,
+      server,
     });
     const before = store.pendingBatches();
     await typePin("1111");
@@ -134,6 +137,8 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(await screen.findByText(NOTICE)).toBeDefined();
     expect(store.pendingBatches()).toEqual(before);
+    expect(server.pushed).toEqual([]);
+    expect(server.devices).toEqual([]);
   });
 
   it("keeps the session of a new device and of a changed PIN", async () => {
@@ -164,5 +169,39 @@ describe("EVL-208 [A] Sesión del dispositivo", () => {
     await typePin("8264");
     await screen.findByRole("heading", { name: "Venta" });
     expect(await forgotten.accountId()).toBe(carlos.accountId);
+  });
+
+  it("does not wait for the registration to let the Admin in", async () => {
+    const server = {
+      ...fakeServer(),
+      registerDevice: () => new Promise<string>(() => {}),
+    };
+    const newDevice = await renderApp(<App />, {
+      users: [],
+      business: fakeConnection({ kept: null }),
+      server,
+    });
+    await signInWith(carlos.email);
+    await screen.findByRole("heading", { name: "Crea tu PIN de Admin" });
+    await typePin("7391");
+    await screen.findByRole("heading", { name: "Repite tu PIN" });
+    await typePin("7391");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
+    newDevice.unmount();
+
+    await renderApp(<App />, {
+      users: CAFE_USERS,
+      business: fakeConnection({ kept: null }),
+      server,
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Olvidé mi PIN de Admin" }),
+    );
+    await signInWith(carlos.email);
+    await screen.findByRole("heading", { name: "Crea tu PIN nuevo de Admin" });
+    await typePin("8264");
+    await screen.findByRole("heading", { name: "Repite tu PIN" });
+    await typePin("8264");
+    expect(await screen.findByRole("heading", { name: "Venta" })).toBeDefined();
   });
 });

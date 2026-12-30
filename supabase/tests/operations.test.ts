@@ -2,11 +2,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { CommandBatch } from "../../src/domain/journal.ts";
 import { meta, luis, paidAccounts } from "../../src/domain/testing.ts";
 import {
+  claimsOf,
   database,
   newAccount,
   operationsOf,
   push,
   register,
+  storedOperations,
+  sameSession,
   withoutSession,
 } from "./server.ts";
 
@@ -61,6 +64,20 @@ describe("EVL-208 [A] Permisos en Supabase", () => {
     expect(await register(withoutSession(), "caja-1")).toBe(
       `refused ${NOT_ALLOWED}`,
     );
+  });
+
+  it("refuses a session closed from Supabase, although its token has not expired", async () => {
+    const carlos = await accountWith(2);
+    const lost = await sameSession(carlos);
+    expect(await operationsOf({ ...carlos, client: lost })).toHaveLength(2);
+    await database`delete from auth.sessions where user_id = ${carlos.id}`;
+
+    expect(await operationsOf({ ...carlos, client: lost })).toEqual([]);
+    const devices = await lost.from("devices").select();
+    expect(devices.data).toEqual([]);
+    expect(await push(lost, operations(3)[2])).toBe("refused PT401");
+    expect(await register(lost, "tablet")).toBe("refused PT401");
+    expect(await storedOperations(carlos)).toBe(2);
   });
 
   it("keeps the same operation of two accounts apart", async () => {
@@ -176,11 +193,9 @@ describe("EVL-208 [C] Envíos en Supabase", () => {
     const stored = new Promise<void>((resolve) => {
       firstStored = resolve;
     });
+    const claims = await claimsOf(carlos);
     const slow = database.begin(async (sql) => {
-      await sql`select set_config('request.jwt.claims', ${JSON.stringify({
-        sub: carlos.id,
-        role: "authenticated",
-      })}, true)`;
+      await sql`select set_config('request.jwt.claims', ${claims}, true)`;
       await sql`set local role authenticated`;
       await sql`select public.push_batch(${sql.json(
         first as unknown as Parameters<typeof sql.json>[0],

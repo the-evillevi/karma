@@ -49,6 +49,18 @@ export async function newAccount(): Promise<TestAccount> {
   return { ...credentials, id: created.data.user.id, client };
 }
 
+export async function sameSession({
+  client,
+}: TestAccount): Promise<SupabaseClient> {
+  const { data } = await client.auth.getSession();
+  return createClient(url, publishableKey, {
+    ...withoutStorage,
+    global: {
+      headers: { Authorization: `Bearer ${data.session?.access_token}` },
+    },
+  });
+}
+
 export async function push(client: SupabaseClient, batch: CommandBatch) {
   const { data, error } = await client.rpc("push_batch", { batch });
   return error ? `refused ${error.code}` : (data as string);
@@ -59,6 +71,19 @@ export async function register(client: SupabaseClient, deviceId: string) {
     device_id: deviceId,
   });
   return error ? `refused ${error.code}` : (data as string);
+}
+
+export async function storedOperations({ id }: TestAccount): Promise<number> {
+  const [{ count }] = await database`
+    select count(*)::integer as count
+    from public.command_batches where account_id = ${id}`;
+  return count as number;
+}
+
+export async function claimsOf({ client }: TestAccount): Promise<string> {
+  const { data } = await client.auth.getSession();
+  const [, claims] = (data.session?.access_token ?? "").split(".");
+  return Buffer.from(claims, "base64url").toString();
 }
 
 export async function operationsOf({ client }: TestAccount) {
