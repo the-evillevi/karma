@@ -10,6 +10,7 @@ import type {
   CommandBatch,
   CommandMeta,
   OrderHeader,
+  PosEvent,
   PosState,
 } from "./journal.ts";
 import { addLine } from "./order.ts";
@@ -140,6 +141,11 @@ export function capturedOn(
     replay(known),
     steps.map((step) => (state) => ({ ...step(state), deviceId })),
   );
+}
+
+export function fromNewerVersion(commandId: string): CommandBatch {
+  const event = { type: "event-of-a-newer-version" } as unknown as PosEvent;
+  return { ...meta(commandId, luis), events: [event] };
 }
 
 export function received(batches: readonly CommandBatch[]): CommandBatch[] {

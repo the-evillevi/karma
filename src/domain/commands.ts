@@ -175,6 +175,7 @@ export function saveOrder(
       {
         type: "order-saved",
         orderId: input.orderId,
+        baseCommandId: existing?.lastCommandId ?? null,
         folio: existing?.folio ?? folioFor(state.lastFolioNumber + 1),
         header: trimCustomer(input.header),
         lines: structuredClone(input.lines),

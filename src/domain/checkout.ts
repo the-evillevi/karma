@@ -55,6 +55,7 @@ export function closeSale(
       {
         type: "sale-closed",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         tipCents: input.tipCents,
         settlement,
         totals,

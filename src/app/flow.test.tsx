@@ -17,6 +17,7 @@ import {
   mesa,
   meta,
   mostrador,
+  fromNewerVersion,
 } from "../domain/testing.ts";
 import { loadDraft } from "./draft.ts";
 
@@ -203,12 +204,7 @@ describe("Review regressions", () => {
       },
     };
     const app = await renderApp(<App />, { as: "barra", storage });
-    const invalid: CommandBatch = {
-      ...meta("invalid", luis),
-      events: [
-        { type: "preparation-advanced", comandaId: "missing", status: "ready" },
-      ],
-    };
+    const invalid = fromNewerVersion("invalid");
     await backing.append(invalid);
     await act(async () => {
       deliver(invalid);

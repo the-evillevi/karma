@@ -1,5 +1,5 @@
 import { can } from "./access.ts";
-import { PREPARATION_STEPS, pendingComandas } from "./comanda.ts";
+import { pendingComandas } from "./comanda.ts";
 import {
   CommandRejectedError,
   requireNotVoid,
@@ -12,7 +12,7 @@ import type {
   Order,
   PosState,
 } from "./journal.ts";
-import { quantityOf, remainingQuantity } from "./journal.ts";
+import { PREPARATION_STEPS, quantityOf, remainingQuantity } from "./journal.ts";
 import { changeQuantity } from "./order.ts";
 import type { PaymentMethod } from "./payment.ts";
 
@@ -77,6 +77,7 @@ export function voidSale(
       {
         type: "sale-voided",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         paymentId: order.sale.paymentId,
         amountCents: order.sale.totals.totalCents,
         refundMethod: input.refundMethod,
@@ -131,6 +132,7 @@ export function cancelLine(
       {
         type: "line-cancelled",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         lineId,
         quantity,
         reason,
@@ -176,6 +178,7 @@ export function cancelOrder(
       {
         type: "order-cancelled",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         reason: requireReason(input.reason),
         comandaIds: pendingComandasOf(state, input.orderId).map(
           (comanda) => comanda.comandaId,

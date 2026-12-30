@@ -418,7 +418,7 @@ describe("what counts as a change to the account", () => {
     const [comanda] = capturedOn(
       "telefono",
       [batch, saved],
-      send("dos", "c-2"),
+      send("dos-envio", "c-2"),
     );
     const both = { ...saved, events: [...saved.events, ...comanda.events] };
     const after = replay([batch, ...edit, both]);

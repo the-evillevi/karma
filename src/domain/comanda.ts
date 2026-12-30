@@ -5,17 +5,11 @@ import type {
   Order,
   PosState,
   PreparationStatus,
+  StatusEntry,
 } from "./journal.ts";
 import { can } from "./access.ts";
-import { quantityOf } from "./journal.ts";
+import { PREPARATION_STEPS, quantityOf } from "./journal.ts";
 import { CommandRejectedError, requireNotVoid } from "./commands.ts";
-
-export const PREPARATION_STEPS: readonly PreparationStatus[] = [
-  "queued",
-  "preparing",
-  "ready",
-  "served",
-];
 
 export const PREPARATION_LABELS: Record<PreparationStatus, string> = {
   queued: "En cola",
@@ -74,6 +68,7 @@ export function sendComanda(
       {
         type: "comanda-sent",
         orderId: input.orderId,
+        baseCommandId: order.lastCommandId,
         comandaId: input.comandaId,
         lines,
       },
@@ -191,9 +186,13 @@ function minutesBetween(from: string, to: string): number {
   return Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 60_000));
 }
 
+function stepsOnTime(comanda: Comanda): StatusEntry[] {
+  return comanda.statusHistory.filter((entry) => !entry.late);
+}
+
 function stepStarts(comanda: Comanda): string[] {
   const starts: string[] = [];
-  for (const entry of comanda.statusHistory) {
+  for (const entry of stepsOnTime(comanda)) {
     const previous = starts[starts.length - 1];
     starts.push(
       previous === undefined || Date.parse(entry.at) >= Date.parse(previous)
@@ -210,7 +209,7 @@ function clockEnd(comanda: Comanda, starts: string[], now: string): string {
 
 export function timeInStatus(comanda: Comanda, now: string): StatusTime[] {
   const starts = stepStarts(comanda);
-  return comanda.statusHistory.map((item, index, history) => ({
+  return stepsOnTime(comanda).map((item, index, history) => ({
     status: item.status,
     minutes: minutesBetween(
       starts[index],

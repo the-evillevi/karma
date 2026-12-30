@@ -30,6 +30,7 @@ import {
   americano,
   brownie,
   catalog,
+  fromNewerVersion,
   journalOf,
   latte,
   linesOf,
@@ -361,15 +362,25 @@ describe("EVL-207 [A] Abrir y guardar rápido con meses de ventas", () => {
     expect(Object.hasOwn(before.orders, "o-3")).toBe(false);
   });
 
-  it("refuses an operation on a comanda it does not know", () => {
+  it("keeps an operation on a comanda it does not know for review", () => {
     const events: PosEvent[] = [
       { type: "cancellation-acknowledged", comandaId: "otra" },
       { type: "preparation-advanced", comandaId: "otra", status: "ready" },
     ];
     for (const event of events) {
       const batch = { ...meta("op-1", sofi), events: [event] };
-      expect(() => applyBatch(emptyState(), batch)).toThrow();
-      expect(() => replay([batch])).toThrow();
+      const state = applyBatch(emptyState(), batch);
+      expect(state).toEqual(replay([batch]));
+      expect(state.comandas).toEqual({});
+      expect(state.held).toEqual([
+        { batch, orderId: null, account: null, review: null },
+      ]);
     }
+  });
+
+  it("refuses an operation it does not understand", () => {
+    const batch = fromNewerVersion("op-1");
+    expect(() => applyBatch(emptyState(), batch)).toThrow();
+    expect(() => replay([batch])).toThrow();
   });
 });

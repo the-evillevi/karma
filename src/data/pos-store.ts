@@ -56,6 +56,14 @@ export function createMemoryStorage(
   };
 }
 
+function isKnown(state: PosState, { commandId }: CommandBatch): boolean {
+  return Object.hasOwn(state.applied, commandId);
+}
+
+function holdsMore(before: PosState, after: PosState): boolean {
+  return after.held.length > before.held.length;
+}
+
 export class PosStore {
   private readonly listeners = new Set<() => void>();
   private batches: CommandBatch[] = [];
@@ -154,9 +162,7 @@ export class PosStore {
   private async applyUnheardBatches(): Promise<void> {
     if ((await this.storage.count()) === this.batches.length) return;
     for (const batch of await this.storage.load()) {
-      if (!Object.hasOwn(this.state.applied, batch.commandId)) {
-        this.publish(batch, applyBatch(this.state, batch));
-      }
+      if (!isKnown(this.state, batch)) this.receive(batch);
     }
   }
 
@@ -184,22 +190,34 @@ export class PosStore {
       return;
     }
     try {
-      this.publish(batch, applyBatch(this.state, batch));
+      const next = applyBatch(this.state, batch);
+      if (holdsMore(this.state, next)) this.recover();
+      else this.publish(batch, next);
     } catch {
-      this.recovery = this.resync().finally(() => {
-        this.recovery = null;
-      });
+      this.recover();
     }
+  }
+
+  private recover(): void {
+    this.recovery = this.resync().finally(() => {
+      this.recovery = null;
+    });
   }
 
   private async resync(): Promise<void> {
     try {
-      const batches = await this.storage.load();
+      let batches = await this.storage.load();
       let next = replay(batches);
-      for (const batch of this.buffered.splice(0)) {
-        const applied = applyBatch(next, batch);
-        if (applied !== next) batches.push(structuredClone(batch));
-        next = applied;
+      while (this.buffered.length > 0) {
+        const heard = this.buffered.splice(0);
+        const applied = heard.reduce(applyBatch, next);
+        if (holdsMore(next, applied)) {
+          batches = await this.storage.load();
+          next = replay(batches);
+        } else {
+          batches.push(...heard.filter((batch) => !isKnown(next, batch)));
+          next = applied;
+        }
       }
       this.state = next;
       this.batches = this.uniqueBatches(batches);
