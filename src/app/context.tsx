@@ -26,6 +26,7 @@ import {
   accountActor,
   activeUser,
   isKnownUser,
+  mayConnect,
   registerAdmin,
   resetAdminPin,
 } from "../domain/users.ts";
@@ -35,6 +36,7 @@ import { commandMeta } from "./command-meta.ts";
 type AppContextValue = {
   store: PosStore;
   business: BusinessConnection;
+  catchUp: () => Promise<void>;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
@@ -62,6 +64,7 @@ type AppProviderProps = {
 export function AppProvider({
   store,
   business,
+  catchUp,
   initialUserId,
   children,
 }: AppProviderProps) {
@@ -101,10 +104,9 @@ export function AppProvider({
           pinDigest: digest,
         }),
       );
-      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store, business],
+    [store],
   );
   const resetPin = useCallback(
     async ({ accountId }: Account, pin: string) => {
@@ -123,6 +125,7 @@ export function AppProvider({
     () => ({
       store,
       business,
+      catchUp,
       user,
       problem,
       signIn,
@@ -130,7 +133,17 @@ export function AppProvider({
       resetPin,
       signOut,
     }),
-    [store, business, user, problem, signIn, createAdmin, resetPin, signOut],
+    [
+      store,
+      business,
+      catchUp,
+      user,
+      problem,
+      signIn,
+      createAdmin,
+      resetPin,
+      signOut,
+    ],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -154,8 +167,24 @@ export function useSession() {
 }
 
 export function useBusinessAccount() {
-  const { store, business } = useApp();
+  const { store, business, catchUp } = useApp();
   const { authenticate } = business;
+  const joinTeam = useCallback(
+    async (email: string, password: string) => {
+      const confirmed = await authenticate(email, password);
+      if (!mayConnect(store.getState().users, confirmed.accountId)) {
+        throw new AccountSignInError("other-account");
+      }
+      await business.keepSession(confirmed.accountId);
+      try {
+        await catchUp();
+      } catch (cause) {
+        throw new AccountSignInError("team-not-received", { cause });
+      }
+      return confirmed;
+    },
+    [authenticate, business, catchUp, store],
+  );
   const confirmOwner = useCallback(
     async (email: string, password: string) => {
       const confirmed = await authenticate(email, password);
@@ -176,7 +205,7 @@ export function useBusinessAccount() {
   const connected = useSyncExternalStore(business.subscribe, () =>
     business.isConnected(),
   );
-  return { authenticate, confirmOwner, connect, connected };
+  return { joinTeam, confirmOwner, connect, connected };
 }
 
 export function useStoreProblem(): Error | null {

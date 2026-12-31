@@ -2,7 +2,7 @@ import { ConfirmedPin } from "../ConfirmedPin.tsx";
 import { useBusinessAccount, useSession } from "../context.tsx";
 
 export function BusinessSignIn() {
-  const { authenticate } = useBusinessAccount();
+  const { joinTeam } = useBusinessAccount();
   const { createAdmin } = useSession();
   return (
     <ConfirmedPin
@@ -16,7 +16,7 @@ export function BusinessSignIn() {
         detail:
           "Con este PIN entras en este dispositivo, también sin internet.",
       }}
-      confirm={authenticate}
+      confirm={joinTeam}
       onChoose={createAdmin}
     />
   );

@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS } from "../../domain/access.ts";
 import type { User } from "../../domain/access.ts";
-import { updateUser } from "../../domain/users.ts";
+import { hasRepeatedPin, updateUser } from "../../domain/users.ts";
 import { useCommand, usePosState } from "../context.tsx";
 import { errorMessage } from "../errors.ts";
 import { focusTarget } from "../menu/ProductDialogs.tsx";
@@ -70,6 +70,9 @@ export function Users() {
               </p>
             </div>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {hasRepeatedPin(users, user) && (
+                <Badge variant="warning">PIN repetido</Badge>
+              )}
               <Badge variant="outline">
                 {user.active ? "Activo" : "Inactivo"}
               </Badge>

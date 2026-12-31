@@ -4,7 +4,7 @@ import {
   registerDevice,
 } from "../domain/devices.ts";
 import type { Actor, CommandMeta } from "../domain/journal.ts";
-import { accountActor, isKnownUser } from "../domain/users.ts";
+import { accountActor, isKnownUser, mayConnect } from "../domain/users.ts";
 import { AccountSignInError } from "./business-account.ts";
 import type { BusinessConnection } from "./business-account.ts";
 import type { PosStore } from "./pos-store.ts";
@@ -25,6 +25,7 @@ export class Backup {
   private syncing: Promise<void> | null = null;
   private requested = false;
   private mustAsk = false;
+  private registered = false;
   private announced = 0;
   private next: ReturnType<typeof setTimeout> | undefined;
 
@@ -64,7 +65,7 @@ export class Backup {
     const accountId = await business.accountId();
     const { users } = store.getState();
     if (!accountId) throw new AccountSignInError("unavailable");
-    if (users.length > 0 && !isKnownUser(users, accountId)) {
+    if (!mayConnect(users, accountId)) {
       throw new AccountSignInError("other-account");
     }
     let hasMore = true;
@@ -116,12 +117,14 @@ export class Backup {
   private async sendAndReceive(): Promise<void> {
     const { store, business } = this.options;
     if (!(await business.accountId())) return;
-    if (!store.hasPending() && !this.isBehind()) return;
+    if (!store.hasPending() && !this.isBehind() && this.registered) return;
     await store.sendInTurn(async () => {
       if (store.hasPending()) await this.sendPending();
-      if (!this.isBehind()) return;
-      this.mustAsk = false;
-      await this.catchUp();
+      if (this.isBehind()) {
+        this.mustAsk = false;
+        await this.catchUp();
+      }
+      this.registered = await this.register();
     });
   }
 

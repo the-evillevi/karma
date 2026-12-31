@@ -111,6 +111,8 @@ const SIGN_IN_FAILURES: Record<SignInFailure, string> = {
   offline: "Sin conexión. Para iniciar sesión necesitas internet.",
   "not-configured": "Falta conectar Karma con Supabase. Avisa a soporte.",
   "other-account": "Esa no es la cuenta de este dispositivo.",
+  "team-not-received":
+    "No se pudo recibir a tu equipo. Revisa tu conexión e intenta de nuevo.",
   unavailable: "No se pudo iniciar sesión. Intenta de nuevo en un momento.",
 };
 

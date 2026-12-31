@@ -5,7 +5,8 @@ export type SignInFailure =
   | "offline"
   | "not-configured"
   | "unavailable"
-  | "other-account";
+  | "other-account"
+  | "team-not-received";
 
 export class AccountSignInError extends Error {
   readonly reason: SignInFailure;
