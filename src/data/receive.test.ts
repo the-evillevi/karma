@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findUserByPinDigest } from "../domain/access.ts";
+import type { User } from "../domain/access.ts";
 import { openOrders } from "../domain/accounts.ts";
 import { closedSales } from "../domain/checkout.ts";
 import { kitchenComandas, sendComanda } from "../domain/comanda.ts";
@@ -29,6 +31,7 @@ import {
   ACCOUNT,
   connect,
   device,
+  owner,
   ownerCreated,
   registeredDevice,
 } from "./testing.ts";
@@ -365,6 +368,77 @@ describe("EVL-209 [A] Lo que se guarda al recibir", () => {
     await server.push(paidAccounts(1)[0]);
     await settled();
     expect(server.askedAfter).toHaveLength(2);
+  });
+});
+
+describe("EVL-209 [B] Un solo equipo", () => {
+  const NO_ONE: CommandBatch[] = [];
+
+  const createdOn = (deviceId: string, user: User): CommandBatch => ({
+    ...meta(`${deviceId}-crear-${user.userId}`, admin),
+    deviceId,
+    events: [{ type: "user-created", user }],
+  });
+
+  it("[B] Carlos configurado en dos dispositivos queda como un solo Admin", async () => {
+    const server = fakeServer();
+    const tablet = await device("tablet", server, [
+      createdOn("tablet", { ...owner, pinDigest: "7391" }),
+    ]);
+    const phone = await device("telefono", server, [
+      createdOn("telefono", { ...owner, pinDigest: "8264" }),
+    ]);
+    await connect(tablet);
+    await connect(phone);
+    await tablet.backup.sync();
+    await phone.backup.sync();
+    await tablet.backup.sync();
+    for (const { store } of [tablet, phone]) {
+      expect(store.getState().users).toEqual([{ ...owner, pinDigest: "8264" }]);
+    }
+  });
+
+  it("[B] La misma persona creada en dos dispositivos no se une sola", async () => {
+    const server = fakeServer();
+    const tablet = await registeredDevice(server);
+    const phone = await registeredDevice(server, "telefono");
+    const sofiOn = (deviceId: string): User => ({
+      userId: `sofi-${deviceId}`,
+      name: "Sofi",
+      role: "mesero",
+      pinDigest: "4821",
+      active: true,
+    });
+    await phone.store.commit(createdOn("telefono", sofiOn("telefono")));
+    await tablet.store.commit(createdOn("tablet", sofiOn("tablet")));
+    await tablet.backup.sync();
+    await phone.backup.sync();
+    await tablet.backup.sync();
+    for (const { store } of [tablet, phone]) {
+      const { users } = store.getState();
+      expect(users.map(({ userId }) => userId)).toEqual([
+        ACCOUNT,
+        "sofi-tablet",
+        "sofi-telefono",
+      ]);
+      expect(findUserByPinDigest(users, "4821")?.userId).toBe("sofi-tablet");
+    }
+  });
+
+  it("gives a new device its own letter although it has nothing to send", async () => {
+    const server = fakeServer();
+    const tablet = await registeredDevice(server);
+    await tablet.newSale();
+    await tablet.backup.sync();
+    const phone = await device("telefono", server, NO_ONE);
+    stops.push(phone.backup.start());
+    await phone.business.keepSession(ACCOUNT);
+    await settled();
+    expect(phone.store.getState().users).toEqual([owner]);
+    expect(await phone.newAccount()).toBe("B-0001");
+    await settled();
+    expect(server.devices).toEqual(["tablet", "telefono"]);
+    expect(phone.store.hasPending()).toBe(false);
   });
 });
 

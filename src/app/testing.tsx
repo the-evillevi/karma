@@ -101,16 +101,15 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const store = await PosStore.open(storage);
   const business =
     options.business ?? fakeConnection({ authenticate: options.authenticate });
-  if (options.server) {
-    const { server } = options;
-    onTestFinished(
-      new Backup({ store, business, server, metaFor: commandMeta }).start(),
-    );
-  }
+  const { server } = options;
+  const backup =
+    server && new Backup({ store, business, server, metaFor: commandMeta });
+  if (backup) onTestFinished(backup.start());
   const view = render(
     <AppProvider
       store={store}
       business={business}
+      catchUp={async () => backup?.catchUp()}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

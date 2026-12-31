@@ -54,6 +54,7 @@ function useApp(): AppContextValue {
 type AppProviderProps = {
   store: PosStore;
   business: BusinessConnection;
+  catchUp: () => Promise<void>;
   initialUserId?: string;
   children: ReactNode;
 };

@@ -44,6 +44,10 @@ export function accountActor(state: PosState, accountId: string): Actor {
   };
 }
 
+export function hasRepeatedPin(users: readonly User[], user: User): boolean {
+  throw new Error(`not implemented: ${users.length} ${user.userId}`);
+}
+
 function requireManager(meta: CommandMeta): void {
   if (!can(meta.actor.role, "manage-users")) {
     throw new CommandRejectedError("not-allowed", "manage-users");

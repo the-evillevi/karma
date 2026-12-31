@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pinDigest } from "../data/pin.ts";
 import { fakeServer } from "../data/fake-server.ts";
 import { openOrders } from "../domain/accounts.ts";
 import { sendComanda } from "../domain/comanda.ts";
 import { saveOrder } from "../domain/commands.ts";
-import type { PosState } from "../domain/journal.ts";
+import type { CommandBatch, PosEvent, PosState } from "../domain/journal.ts";
 import { emptyState, replay } from "../domain/journal.ts";
 import { setProductPrice } from "../domain/menu.ts";
 import {
@@ -18,7 +19,14 @@ import {
   sofi,
 } from "../domain/testing.ts";
 import { App } from "./App.tsx";
-import { CAFE_USERS, fakeConnection, renderApp } from "./testing.tsx";
+import {
+  CAFE_USERS,
+  carlos,
+  fakeConnection,
+  renderApp,
+  typePin,
+  usersBatch,
+} from "./testing.tsx";
 
 function goTo(hash: string) {
   act(() => {
@@ -56,6 +64,37 @@ async function openTablet() {
     });
   return { ...app, server, receive };
 }
+
+async function signInWith(email: string) {
+  await userEvent.type(screen.getByLabelText("Correo"), email);
+  await userEvent.type(screen.getByLabelText("Contraseña"), "secreta");
+  await userEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+}
+
+async function openNewPhone(server = fakeServer()) {
+  const business = fakeConnection({ kept: null });
+  const app = await renderApp(<App />, { users: [], business, server });
+  return { ...app, business, server };
+}
+
+const userChange = (
+  commandId: string,
+  event: PosEvent,
+  deviceId = "tablet",
+): CommandBatch => ({ ...meta(commandId, admin), deviceId, events: [event] });
+
+const sofiWith4821 = async (userId: string): Promise<PosEvent> => ({
+  type: "user-created",
+  user: {
+    userId,
+    name: "Sofi",
+    role: "mesero",
+    pinDigest: await pinDigest("4821"),
+    active: true,
+  },
+});
+
+const PIN_SCREEN = "Captura tu PIN para entrar";
 
 const menu = () => within(screen.getByRole("region", { name: "Menú" }));
 const order = () =>
@@ -111,5 +150,99 @@ describe("EVL-209 [A] Las pantallas reciben operaciones", () => {
     goTo("#/cuentas");
     const account = await screen.findByLabelText(/^Cuenta /);
     expect(account.textContent).toContain("$65.00");
+  });
+});
+
+describe("EVL-209 [B] Un solo equipo", () => {
+  it("[B] Un dispositivo nuevo recibe al equipo antes de pedir un PIN", async () => {
+    const { business } = await openNewPhone(
+      fakeServer([
+        usersBatch(CAFE_USERS),
+        userChange("crear-sofi", await sofiWith4821("sofi")),
+      ]),
+    );
+    await signInWith(carlos.email);
+    expect(await screen.findByText(PIN_SCREEN)).toBeDefined();
+    expect(screen.queryByText("Crea tu PIN de Admin")).toBeNull();
+    expect(await business.accountId()).toBe(carlos.accountId);
+    await typePin("4821");
+    await screen.findByRole("heading", { name: "Venta" });
+    expect(within(screen.getByRole("banner")).getByText("Sofi")).toBeDefined();
+  });
+
+  it("does not offer a new PIN when it could not receive the team", async () => {
+    const server = fakeServer([usersBatch(CAFE_USERS)]);
+    server.setReachable(false);
+    const { store } = await openNewPhone(server);
+    await signInWith(carlos.email);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "No se pudo recibir a tu equipo. Revisa tu conexión e intenta de nuevo.",
+    );
+    expect(screen.queryByText("Crea tu PIN de Admin")).toBeNull();
+    expect(store.pendingBatches()).toEqual([]);
+
+    server.setReachable(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Iniciar sesión" }),
+    );
+    expect(await screen.findByText(PIN_SCREEN)).toBeDefined();
+  });
+
+  it("[B] La misma persona creada en dos dispositivos no se une sola", async () => {
+    const { store, receive } = await openTablet();
+    await receive(userChange("sofi-tablet", await sofiWith4821("sofi-tablet")));
+    await receive(
+      userChange("sofi-tel", await sofiWith4821("sofi-tel"), "telefono"),
+    );
+    const sale = saveOrder(
+      store.getState(),
+      onPhone("venta-sofi", {
+        userId: "sofi-tel",
+        name: "Sofi",
+        role: "mesero",
+      }),
+      { orderId: "de-sofi", header: mesa(3), lines: linesOf([latte]) },
+    );
+    await receive(sale);
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    await typePin("1111");
+    await screen.findByRole("heading", { name: "Venta" });
+    goTo("#/usuarios");
+    const rows = await screen.findAllByRole("listitem", { name: "Sofi" });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByText("PIN repetido")).toBeDefined();
+    }
+    expect(screen.getAllByText("PIN repetido")).toHaveLength(2);
+
+    await userEvent.click(
+      within(rows[1]).getByRole("button", { name: "Desactivar Sofi" }),
+    );
+    await waitFor(() => expect(screen.queryByText("PIN repetido")).toBeNull());
+    const { orders, users } = store.getState();
+    expect(orders["de-sofi"].openedBy.userId).toBe("sofi-tel");
+    expect(
+      users.filter(({ name, active }) => name === "Sofi" && active),
+    ).toMatchObject([{ userId: "sofi-tablet" }]);
+  });
+
+  it("[B] Desactivar a una persona llega a los demás dispositivos", async () => {
+    const { receive } = await openTablet();
+    await receive(userChange("crear-sofi", await sofiWith4821("sofi")));
+    await userEvent.click(screen.getByRole("button", { name: "Salir" }));
+    await typePin("4821");
+    await screen.findByRole("heading", { name: "Venta" });
+    await receive(
+      userChange("baja-sofi", {
+        type: "user-updated",
+        userId: "sofi",
+        changes: { active: false },
+      }),
+    );
+    expect(await screen.findByText(PIN_SCREEN)).toBeDefined();
+    await typePin("4821");
+    expect(
+      await within(screen.getByRole("main")).findByText("PIN incorrecto"),
+    ).toBeDefined();
   });
 });
