@@ -8,10 +8,10 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { AccountSignInError } from "../data/business-account.ts";
-import type { Account, Authenticate } from "../data/business-account.ts";
+import type { Account, BusinessConnection } from "../data/business-account.ts";
 import { pinDigest } from "../data/pin.ts";
 import type { PosStore } from "../data/pos-store.ts";
-import { ROLE_LABELS, findUserByPinDigest } from "../domain/access.ts";
+import { findUserByPinDigest } from "../domain/access.ts";
 import type { User } from "../domain/access.ts";
 import type { Catalog } from "../domain/catalog.ts";
 import { CommandRejectedError } from "../domain/commands.ts";
@@ -23,18 +23,18 @@ import type {
 } from "../domain/journal.ts";
 import { menuFor } from "../domain/menu.ts";
 import {
+  accountActor,
   activeUser,
   isKnownUser,
   registerAdmin,
   resetAdminPin,
 } from "../domain/users.ts";
 import { catalog } from "./catalog.ts";
-import { localIso } from "./clock.ts";
-import { newId } from "./ids.ts";
+import { commandMeta } from "./command-meta.ts";
 
 type AppContextValue = {
   store: PosStore;
-  authenticate: Authenticate;
+  business: BusinessConnection;
   user: User | null;
   problem: Error | null;
   signIn: (pin: string) => Promise<boolean>;
@@ -51,39 +51,16 @@ function useApp(): AppContextValue {
   return value;
 }
 
-const DEVICE_KEY = "karma.device.v1";
-
-export function deviceId(): string {
-  try {
-    const stored = window.localStorage.getItem(DEVICE_KEY);
-    if (stored) return stored;
-    const created = `dev-${newId()}`;
-    window.localStorage.setItem(DEVICE_KEY, created);
-    return created;
-  } catch {
-    return "dev-unknown";
-  }
-}
-
-function commandMeta({ userId, name, role }: Actor): CommandMeta {
-  return {
-    commandId: newId(),
-    at: localIso(),
-    actor: { userId, name, role },
-    deviceId: deviceId(),
-  };
-}
-
 type AppProviderProps = {
   store: PosStore;
-  authenticate: Authenticate;
+  business: BusinessConnection;
   initialUserId?: string;
   children: ReactNode;
 };
 
 export function AppProvider({
   store,
-  authenticate,
+  business,
   initialUserId,
   children,
 }: AppProviderProps) {
@@ -117,40 +94,34 @@ export function AppProvider({
   );
   const createAdmin = useCallback(
     async ({ accountId }: Account, pin: string) => {
-      const meta = commandMeta({
-        userId: accountId,
-        name: ROLE_LABELS.admin,
-        role: "admin",
-      });
       const digest = await pinDigest(pin);
       await store.run((state) =>
-        registerAdmin(state, meta, { pinDigest: digest }),
+        registerAdmin(state, commandMeta(accountActor(state, accountId)), {
+          pinDigest: digest,
+        }),
       );
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store],
+    [store, business],
   );
   const resetPin = useCallback(
     async ({ accountId }: Account, pin: string) => {
       const digest = await pinDigest(pin);
       await store.run((state) => {
-        const owner = state.users.find((known) => known.userId === accountId);
-        const meta = commandMeta({
-          userId: accountId,
-          name: owner?.name ?? ROLE_LABELS.admin,
-          role: "admin",
-        });
+        const meta = commandMeta(accountActor(state, accountId));
         return resetAdminPin(state, meta, { pinDigest: digest });
       });
+      await business.keepSession(accountId);
       setUserId(accountId);
     },
-    [store],
+    [store, business],
   );
   const signOut = useCallback(() => setUserId(null), []);
   const value = useMemo(
     () => ({
       store,
-      authenticate,
+      business,
       user,
       problem,
       signIn,
@@ -158,16 +129,7 @@ export function AppProvider({
       resetPin,
       signOut,
     }),
-    [
-      store,
-      authenticate,
-      user,
-      problem,
-      signIn,
-      createAdmin,
-      resetPin,
-      signOut,
-    ],
+    [store, business, user, problem, signIn, createAdmin, resetPin, signOut],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
@@ -191,7 +153,8 @@ export function useSession() {
 }
 
 export function useBusinessAccount() {
-  const { store, authenticate } = useApp();
+  const { store, business } = useApp();
+  const { authenticate } = business;
   const confirmOwner = useCallback(
     async (email: string, password: string) => {
       const confirmed = await authenticate(email, password);
@@ -202,7 +165,17 @@ export function useBusinessAccount() {
     },
     [authenticate, store],
   );
-  return { authenticate, confirmOwner };
+  const connect = useCallback(
+    async (email: string, password: string) => {
+      const { accountId } = await confirmOwner(email, password);
+      await business.keepSession(accountId);
+    },
+    [business, confirmOwner],
+  );
+  const connected = useSyncExternalStore(business.subscribe, () =>
+    business.isConnected(),
+  );
+  return { authenticate, confirmOwner, connect, connected };
 }
 
 export function useStoreProblem(): Error | null {

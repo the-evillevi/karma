@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { LogOut } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,8 @@ import { pendingReviews } from "../domain/held-operations.ts";
 import { hasActiveAdmin } from "../domain/users.ts";
 import { usePosState, useSession, useStoreProblem } from "./context.tsx";
 import { hrefFor, mayOpen, routesFor, useRoute } from "./router.ts";
-import { ChargeNotices } from "./reviews/ChargeNotices.tsx";
+import { ConnectDevice } from "./ConnectDevice.tsx";
+import { Notices } from "./Notices.tsx";
 import { Accounts } from "./screens/Accounts.tsx";
 import { BusinessSignIn } from "./screens/BusinessSignIn.tsx";
 import { Login } from "./screens/Login.tsx";
@@ -24,6 +26,7 @@ export function App() {
   const state = usePosState();
   const { users } = state;
   const problem = useStoreProblem();
+  const [connectingId, setConnectingId] = useState<string | null>(null);
 
   if (problem) {
     return (
@@ -42,6 +45,9 @@ export function App() {
 
   if (!hasActiveAdmin(users)) return <BusinessSignIn />;
   if (!user) return <Login />;
+  if (connectingId === user.userId) {
+    return <ConnectDevice onFinish={() => setConnectingId(null)} />;
+  }
 
   const reviewCount = pendingReviews(state).length;
   const shown = mayOpen(user.role, route) ? route : "/";
@@ -95,7 +101,7 @@ export function App() {
           </Button>
         </div>
       </header>
-      <ChargeNotices user={user} />
+      <Notices user={user} onConnect={() => setConnectingId(user.userId)} />
       <main className="flex min-h-0 flex-1 flex-col">
         {shown === "/" && <Station />}
         {shown === "/cuentas" && <Accounts />}

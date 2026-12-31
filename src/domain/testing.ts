@@ -156,7 +156,7 @@ export function paidAccounts(count: number): CommandBatch[] {
   return Array.from({ length: count }, (_, index) => {
     const id = index + 1;
     const orderId = `cuenta-${id}`;
-    return journalOf({ ...emptyState(), lastFolioNumber: index }, [
+    return journalOf({ ...emptyState(), lastFolioNumbers: { A: index } }, [
       (state) =>
         saveOrder(state, meta(`guardar-${id}`, luis), {
           orderId,

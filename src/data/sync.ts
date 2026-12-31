@@ -3,6 +3,7 @@ import { nextToSync } from "../domain/sync.ts";
 import type { PushResult } from "../domain/sync.ts";
 
 export interface SyncServer {
+  registerDevice(deviceId: string): Promise<string>;
   push(batch: CommandBatch): Promise<PushResult>;
 }
 
@@ -28,6 +29,7 @@ export async function syncPending(input: {
   journal: readonly CommandBatch[];
   acknowledged: ReadonlySet<string>;
   server: SyncServer;
+  onAcknowledged?: (commandId: string) => Promise<void>;
 }): Promise<SyncReport> {
   const pending = nextToSync(input.journal, input.acknowledged);
   const acknowledged: string[] = [];
@@ -41,6 +43,7 @@ export async function syncPending(input: {
         remaining: pending.length - acknowledged.length,
       };
     }
+    await input.onAcknowledged?.(batch.commandId);
     acknowledged.push(batch.commandId);
   }
   return { acknowledged, stoppedBy: null, conflictId: null, remaining: 0 };

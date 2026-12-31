@@ -40,3 +40,22 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - run: pnpm install --frozen-lockfile
+      - run: supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,mailpit,supavisor
+      - run: supabase status -o env > supabase/status.local
+      - run: pnpm test:supabase

@@ -131,7 +131,7 @@ describe("EVL-118 [C] Usuarios", () => {
           role: "barra",
         }),
       ),
-      lastFolioNumber: 6,
+      lastFolioNumbers: { A: 6 },
     };
     const batches = journalOf(before, [
       (state) =>

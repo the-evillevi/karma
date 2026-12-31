@@ -7,7 +7,8 @@ import type {
   OrderHeader,
   PosState,
 } from "./journal.ts";
-import { canonicalJson, folioFor } from "./journal.ts";
+import { nextFolio } from "./folios.ts";
+import { canonicalJson } from "./journal.ts";
 import type { OrderLine } from "./order.ts";
 import { missingCustomerFields, trimCustomer } from "./order-header.ts";
 
@@ -179,7 +180,7 @@ export function saveOrder(
         type: "order-saved",
         orderId: input.orderId,
         baseCommandId: existing?.lastCommandId ?? null,
-        folio: existing?.folio ?? folioFor(state.lastFolioNumber + 1),
+        folio: existing?.folio ?? nextFolio(state, meta.deviceId),
         header: trimCustomer(input.header),
         lines: structuredClone(input.lines),
       },

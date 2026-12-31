@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { folioFor } from "./folios.ts";
 import { describe, expect, it } from "vitest";
 import { CommandRejectedError, saveOrder } from "./commands.ts";
 import type { CommandRejection } from "./commands.ts";
@@ -7,7 +8,6 @@ import {
   JournalConflictError,
   applyBatch,
   emptyState,
-  folioFor,
   replay,
 } from "./journal.ts";
 import type { Actor, CommandBatch } from "./journal.ts";
@@ -89,7 +89,8 @@ describe("EVL-126 [A] Diario de operaciones", () => {
       orders: {},
       comandas: {},
       tableCount: DEFAULT_TABLE_COUNT,
-      lastFolioNumber: 0,
+      lastFolioNumbers: {},
+      folioLetters: {},
       menu: emptyMenu(),
       users: [],
       held: [],
@@ -97,9 +98,9 @@ describe("EVL-126 [A] Diario de operaciones", () => {
     });
     expect(DEFAULT_TABLE_COUNT).toBe(8);
     expect(replay([])).toEqual(emptyState());
-    expect(folioFor(1)).toBe("A-0001");
-    expect(folioFor(42)).toBe("A-0042");
-    expect(folioFor(12345)).toBe("A-12345");
+    expect(folioFor("A", 1)).toBe("A-0001");
+    expect(folioFor("A", 42)).toBe("A-0042");
+    expect(folioFor("A", 12345)).toBe("A-12345");
   });
 
   it("gives each new order the next folio and keeps it on later saves", () => {
@@ -128,7 +129,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
         lines: linesOf([americano], [brownie]),
       }),
     );
-    expect(state.lastFolioNumber).toBe(2);
+    expect(state.lastFolioNumbers).toEqual({ A: 2 });
     expect(state.orders["o-2"].folio).toBe("A-0002");
     expect(state.orders["o-1"]).toMatchObject({
       folio: "A-0001",
@@ -156,7 +157,7 @@ describe("EVL-126 [A] Diario de operaciones", () => {
     expect(twice).toBe(once);
     expect(replay([batch, batch, batch])).toEqual(once);
     expect(Object.keys(once.orders)).toEqual(["o-1"]);
-    expect(once.lastFolioNumber).toBe(1);
+    expect(once.lastFolioNumbers).toEqual({ A: 1 });
   });
 
   it("refuses a command ID reused with different content", () => {

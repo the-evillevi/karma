@@ -164,7 +164,7 @@ describe("EVL-118 [C] Panel de usuarios", () => {
           1600,
         ),
     ];
-    let state: PosState = { ...emptyState(), lastFolioNumber: 6 };
+    let state: PosState = { ...emptyState(), lastFolioNumbers: { A: 6 } };
     const batches = steps.map((step) => {
       const batch = step(state);
       state = applyBatch(state, batch);

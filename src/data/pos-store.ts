@@ -9,6 +9,9 @@ export interface JournalStorage {
   append(batch: CommandBatch): Promise<void>;
   subscribe(listener: BatchListener): () => void;
   exclusive<T>(task: () => Promise<T>): Promise<T>;
+  acknowledge(commandId: string): Promise<void>;
+  acknowledgedAmong(commandIds: readonly string[]): Promise<string[]>;
+  sendInTurn(task: () => Promise<void>): Promise<void>;
 }
 
 export class StorageWriteError extends Error {
@@ -30,7 +33,9 @@ export function createMemoryStorage(
 ): JournalStorage {
   const batches = structuredClone([...initial]);
   const listeners = new Set<BatchListener>();
+  const acknowledged = new Set<string>();
   let queue = Promise.resolve();
+  let sending = false;
   return {
     exclusive<T>(task: () => Promise<T>): Promise<T> {
       const result = queue.then(task);
@@ -39,6 +44,20 @@ export function createMemoryStorage(
         () => {},
       );
       return result;
+    },
+    acknowledge: async (commandId) => {
+      acknowledged.add(commandId);
+    },
+    acknowledgedAmong: async (commandIds) =>
+      commandIds.filter((commandId) => acknowledged.has(commandId)),
+    sendInTurn: async (task) => {
+      if (sending) return;
+      sending = true;
+      try {
+        await task();
+      } finally {
+        sending = false;
+      }
     },
     load: async () => structuredClone(batches),
     count: async () => batches.length,
@@ -69,6 +88,7 @@ type HeardBatch = { batch: CommandBatch; position: number };
 export class PosStore {
   private readonly listeners = new Set<() => void>();
   private batches: CommandBatch[] = [];
+  private readonly acknowledged = new Set<string>();
   private state: PosState = replay([]);
   private problem: Error | null = null;
   private recovery: Promise<void> | null = null;
@@ -93,6 +113,7 @@ export class PosStore {
       loaded = true;
       for (const heard of buffer) store.receive(heard);
       await store.recovered();
+      await store.hearAcknowledged(store.batches);
       return store;
     } catch (error) {
       store.close();
@@ -109,7 +130,26 @@ export class PosStore {
   }
 
   pendingBatches(): CommandBatch[] {
-    return structuredClone(this.batches);
+    return structuredClone(this.unconfirmed());
+  }
+
+  hasPending(): boolean {
+    return this.unconfirmed().length > 0;
+  }
+
+  async acknowledge(commandId: string): Promise<void> {
+    await this.storage.acknowledge(commandId);
+    this.acknowledged.add(commandId);
+  }
+
+  sendInTurn(task: () => Promise<void>): Promise<void> {
+    return this.storage.sendInTurn(task);
+  }
+
+  async unsentBatches(): Promise<CommandBatch[]> {
+    const known = structuredClone(this.unconfirmed());
+    await this.hearAcknowledged(known);
+    return known.filter(({ commandId }) => !this.acknowledged.has(commandId));
   }
 
   async commit(batch: CommandBatch): Promise<void> {
@@ -153,6 +193,21 @@ export class PosStore {
 
   close(): void {
     this.unsubscribeStorage();
+  }
+
+  private unconfirmed(): CommandBatch[] {
+    return this.batches.filter(
+      ({ commandId }) => !this.acknowledged.has(commandId),
+    );
+  }
+
+  private async hearAcknowledged(
+    batches: readonly CommandBatch[],
+  ): Promise<void> {
+    const pending = batches.map(({ commandId }) => commandId);
+    for (const commandId of await this.storage.acknowledgedAmong(pending)) {
+      this.acknowledged.add(commandId);
+    }
   }
 
   private async catchUp(): Promise<PosState> {

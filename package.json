@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:supabase": "vitest run --config vitest.supabase.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
@@ -42,6 +43,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "eslint": "^10.11.0",
     "jsdom": "^25.0.1",
+    "postgres": "^4.4.0",
     "prettier": "^3.9.9",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.71.0",

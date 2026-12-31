@@ -1,14 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import type { Account, Authenticate } from "../data/business-account.ts";
+import { onTestFinished } from "vitest";
+import type {
+  Authenticate,
+  BusinessConnection,
+} from "../data/business-account.ts";
+import { Backup } from "../data/backup.ts";
+import { carlos, fakeConnection } from "../data/fake-connection.ts";
+import type { SyncServer } from "../data/sync.ts";
 import { PosStore, createMemoryStorage } from "../data/pos-store.ts";
 import type { JournalStorage } from "../data/pos-store.ts";
 import type { Role, User } from "../domain/access.ts";
 import type { CommandBatch } from "../domain/journal.ts";
+import { commandMeta } from "./command-meta.ts";
 import { AppProvider } from "./context.tsx";
 import { resetDraftCache } from "./draft.ts";
 import { ToastProvider } from "./toast.tsx";
+
+export { carlos, fakeConnection };
 
 export const PILOT_USERS: readonly User[] = [
   {
@@ -36,11 +46,6 @@ export const PILOT_USERS: readonly User[] = [
     active: true,
   },
 ];
-
-export const carlos: Account = {
-  accountId: "cuenta-carlos",
-  email: "carlos@ejemplo.com",
-};
 
 export const CAFE_USERS: readonly User[] = PILOT_USERS.map((user) =>
   user.role === "admin" ? { ...user, userId: carlos.accountId } : user,
@@ -85,6 +90,8 @@ type RenderAppOptions = {
   storage?: JournalStorage;
   users?: readonly User[];
   authenticate?: Authenticate;
+  business?: BusinessConnection;
+  server?: SyncServer;
 };
 
 export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
@@ -92,10 +99,18 @@ export async function renderApp(ui: ReactNode, options: RenderAppOptions = {}) {
   const storage = options.storage ?? createMemoryStorage();
   await storeUsers(storage, options.users ?? PILOT_USERS);
   const store = await PosStore.open(storage);
+  const business =
+    options.business ?? fakeConnection({ authenticate: options.authenticate });
+  if (options.server) {
+    const { server } = options;
+    onTestFinished(
+      new Backup({ store, business, server, metaFor: commandMeta }).start(),
+    );
+  }
   const view = render(
     <AppProvider
       store={store}
-      authenticate={options.authenticate ?? (async () => carlos)}
+      business={business}
       initialUserId={options.as ? pilotUserId(options.as) : undefined}
     >
       <ToastProvider>{ui}</ToastProvider>

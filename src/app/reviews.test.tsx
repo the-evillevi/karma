@@ -331,14 +331,17 @@ describe("EVL-206 [B] Requiere revisión en pantalla", () => {
           },
           catalog.taxRateBps,
         );
-      const known = journalOf({ ...emptyState(), lastFolioNumber: index }, [
-        (state) =>
-          saveOrder(state, meta(at("abrir"), luis), {
-            orderId,
-            header: mesa(index + 1),
-            lines: linesOf([americano]),
-          }),
-      ]);
+      const known = journalOf(
+        { ...emptyState(), lastFolioNumbers: { A: index } },
+        [
+          (state) =>
+            saveOrder(state, meta(at("abrir"), luis), {
+              orderId,
+              header: mesa(index + 1),
+              lines: linesOf([americano]),
+            }),
+        ],
+      );
       return [
         ...known,
         ...capturedOn("tablet-1", known, pay("primero", admin)),

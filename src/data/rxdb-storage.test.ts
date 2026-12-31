@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { addRxPlugin } from "rxdb";
+import { addRxPlugin, createRxDatabase } from "rxdb";
 import { RxDBDevModePlugin } from "rxdb/plugins/dev-mode";
 import { getRxStorageMemory } from "rxdb/plugins/storage-memory";
 import { wrappedValidateAjvStorage } from "rxdb/plugins/validate-ajv";
@@ -112,6 +112,59 @@ const charge =
       },
       1600,
     );
+
+describe("a device that already had Karma", () => {
+  const schemaBeforeBackup = {
+    version: 0,
+    primaryKey: "commandId",
+    type: "object",
+    properties: {
+      commandId: { type: "string", maxLength: 100 },
+      seq: {
+        type: "integer",
+        minimum: 0,
+        maximum: 9007199254740991,
+        multipleOf: 1,
+      },
+      at: { type: "string" },
+      batch: { type: "object", additionalProperties: true },
+    },
+    required: ["commandId", "seq", "at", "batch"],
+    indexes: ["seq"],
+  };
+  const tablesBeforeBackup: CommandBatch = {
+    commandId: "mesas-1",
+    at: "2026-12-20T09:15:00.000-06:00",
+    actor: { userId: "cuenta-carlos", name: "Carlos", role: "admin" },
+    deviceId: "dev-7f3a",
+    events: [{ type: "tables-configured", count: 12 }],
+  };
+
+  it("[C] Se envía también lo capturado antes de este cambio", async () => {
+    const name = `antes${randomUUID().replaceAll("-", "")}`;
+    const storage = wrappedValidateAjvStorage({
+      storage: getRxStorageMemory(),
+    });
+    const batches = [tablesBeforeBackup, ...paidAccounts(2)];
+    const previous = await createRxDatabase({ name, storage });
+    await previous.addCollections({
+      command_batches: { schema: schemaBeforeBackup },
+    });
+    for (const [seq, batch] of batches.entries()) {
+      const { commandId, at } = batch;
+      await previous.command_batches.insert({ commandId, seq, at, batch });
+    }
+    await previous.close();
+
+    const updated = await createRxdbStorage({ name, storage });
+    instances.add(updated);
+    const store = await PosStore.open(updated);
+    expect(store.pendingBatches()).toEqual(batches);
+    await store.acknowledge(batches[0].commandId);
+    expect(store.pendingBatches()).toEqual(batches.slice(1));
+    store.close();
+  });
+});
 
 describe("a tab that hears late what another tab saved", () => {
   it("cannot charge an account the other tab already charged", async () => {
