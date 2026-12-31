@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { BrowserContext, Route } from "@playwright/test";
 import type { CommandBatch } from "../src/domain/journal.ts";
 import { receiveBatch } from "../src/domain/sync.ts";
@@ -5,6 +6,7 @@ import { receiveBatch } from "../src/domain/sync.ts";
 export const SUPABASE_URL = "https://karma.supabase.test";
 export const AUTHORIZED_DEVICE = "test-results/authorized-device.json";
 export const AUTHORIZED_PREVIEW = "test-results/authorized-preview.json";
+export const AUTHORIZED_BUSINESS = "test-results/authorized-business.json";
 export const PREVIEW_SITE = "http://localhost:4174";
 export const NEW_DEVICE = { cookies: [], origins: [] };
 
@@ -15,11 +17,29 @@ export const BUSINESS = {
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+type Business = {
+  log: readonly CommandBatch[];
+  devices: string[];
+  announce: Set<(serverSeq: number) => void>;
+};
+
+export function newBusiness(
+  log: readonly CommandBatch[] = [],
+  devices: string[] = [],
+): Business {
+  return { log, devices, announce: new Set() };
+}
+
+export async function authorizedBusiness(): Promise<Business> {
+  const saved = await readFile(AUTHORIZED_BUSINESS, "utf8");
+  const { log, devices } = JSON.parse(saved) as Business;
+  return newBusiness(log, devices);
+}
+
 export async function fakeSupabase(
   context: BrowserContext,
-  { devices = [] }: { devices?: string[] } = {},
+  business: Business = newBusiness(),
 ) {
-  let log: readonly CommandBatch[] = [];
   let reachable = true;
   const pushed: string[] = [];
 
@@ -51,29 +71,80 @@ export async function fakeSupabase(
     );
   });
 
+  const answers: Record<string, (input: never) => unknown> = {
+    push_batch: ({ batch }: { batch: CommandBatch }) => {
+      pushed.push(batch.commandId);
+      const received = receiveBatch(business.log, batch);
+      business.log = received.log;
+      if (received.result === "accepted") {
+        for (const announce of business.announce) announce(business.log.length);
+      }
+      return received.result;
+    },
+    batches_after: (input: { after_seq: number; page_size: number }) => {
+      const start = input.after_seq;
+      const page = business.log.slice(start, start + input.page_size);
+      return {
+        batches: page.map((batch, index) => ({
+          serverSeq: start + index + 1,
+          batch,
+        })),
+        hasMore: start + page.length < business.log.length,
+      };
+    },
+    register_device: ({ device_id: deviceId }: { device_id: string }) => {
+      const { devices } = business;
+      if (!devices.includes(deviceId)) devices.push(deviceId);
+      return LETTERS[devices.indexOf(deviceId)];
+    },
+  };
+
   await context.route(`${SUPABASE_URL}/rest/v1/rpc/*`, async (route) => {
     if (!reachable) {
       await route.abort("internetdisconnected");
       return;
     }
-    const input = route.request().postDataJSON() as {
-      device_id?: string;
-      batch?: CommandBatch;
-    };
-    if (input.batch) {
-      pushed.push(input.batch.commandId);
-      const received = receiveBatch(log, input.batch);
-      log = received.log;
-      await answerTo(route, 200, received.result);
-      return;
-    }
-    const deviceId = input.device_id ?? "";
-    if (!devices.includes(deviceId)) devices.push(deviceId);
-    await answerTo(route, 200, LETTERS[devices.indexOf(deviceId)]);
+    const name = new URL(route.request().url()).pathname.split("/").at(-1);
+    await answerTo(
+      route,
+      200,
+      answers[name ?? ""](route.request().postDataJSON() as never),
+    );
   });
 
+  await context.routeWebSocket(
+    `${SUPABASE_URL.replace("https", "wss")}/realtime/v1/**`,
+    (socket) => {
+      let topic: string | undefined;
+      const announce = (serverSeq: number) => {
+        if (!topic || !reachable) return;
+        const message = {
+          type: "broadcast",
+          event: "batch-stored",
+          payload: { serverSeq },
+        };
+        socket.send(JSON.stringify([null, null, topic, "broadcast", message]));
+      };
+      business.announce.add(announce);
+      socket.onClose(() => {
+        business.announce.delete(announce);
+      });
+      socket.onMessage((data) => {
+        const [joinRef, ref, about, event] = JSON.parse(
+          String(data),
+        ) as string[];
+        if (event === "phx_join") topic = about;
+        const accepted = { status: "ok", response: {} };
+        socket.send(
+          JSON.stringify([joinRef, ref, about, "phx_reply", accepted]),
+        );
+      });
+    },
+  );
+
   return {
-    log: () => log,
+    log: () => business.log,
+    devices: business.devices,
     pushed,
     setReachable: (next: boolean) => {
       reachable = next;

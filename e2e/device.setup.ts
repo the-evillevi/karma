@@ -1,7 +1,9 @@
 import { writeFile } from "node:fs/promises";
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { replay } from "../src/domain/journal.ts";
 import { authorizeDevice } from "./helpers.ts";
 import {
+  AUTHORIZED_BUSINESS,
   AUTHORIZED_DEVICE,
   AUTHORIZED_PREVIEW,
   PREVIEW_SITE,
@@ -9,7 +11,10 @@ import {
 
 test("authorize a device with an Admin, Barra and Mesero", async ({ page }) => {
   await page.goto("/");
-  await authorizeDevice(page);
+  const { log, devices } = await authorizeDevice(page);
+  await expect
+    .poll(() => replay(log()).users.map(({ name }) => name))
+    .toEqual(["Admin", "Barra", "Mesero"]);
   const device = await page
     .context()
     .storageState({ path: AUTHORIZED_DEVICE, indexedDB: true });
@@ -17,5 +22,6 @@ test("authorize a device with an Admin, Barra and Mesero", async ({ page }) => {
     ...saved,
     origin: PREVIEW_SITE,
   }));
+  await writeFile(AUTHORIZED_BUSINESS, JSON.stringify({ log: log(), devices }));
   await writeFile(AUTHORIZED_PREVIEW, JSON.stringify({ ...device, origins }));
 });
