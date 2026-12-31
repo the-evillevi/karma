@@ -1,7 +1,14 @@
 import type { CommandBatch, PosState } from "../domain/journal.ts";
 import { applyBatch, replay } from "../domain/journal.ts";
+import type { ServerBatch } from "../domain/sync.ts";
 
 export type BatchListener = (batch: CommandBatch, position: number) => void;
+
+export type Receipt = {
+  serverSeq: number;
+  commandId: string;
+  batch: CommandBatch | null;
+};
 
 export interface JournalStorage {
   load(): Promise<CommandBatch[]>;
@@ -12,6 +19,10 @@ export interface JournalStorage {
   acknowledge(commandId: string): Promise<void>;
   acknowledgedAmong(commandIds: readonly string[]): Promise<string[]>;
   sendInTurn(task: () => Promise<void>): Promise<void>;
+  storeReceived(received: readonly ServerBatch[]): Promise<void>;
+  receiptsAfter(serverSeq: number): Promise<Receipt[]>;
+  lastReceived(): Promise<number>;
+  subscribeToReceived(listener: () => void): () => void;
 }
 
 export class StorageWriteError extends Error {
@@ -59,6 +70,12 @@ export function createMemoryStorage(
         sending = false;
       }
     },
+    storeReceived: async () => {
+      throw new Error("not implemented");
+    },
+    receiptsAfter: async () => [],
+    lastReceived: async () => 0,
+    subscribeToReceived: () => () => {},
     load: async () => structuredClone(batches),
     count: async () => batches.length,
     append: async (batch) => {
@@ -104,14 +121,14 @@ export class PosStore {
     store.unsubscribeStorage = storage.subscribe((batch, position) => {
       const heard = { batch: structuredClone(batch), position };
       if (!loaded) buffer.push(heard);
-      else store.receive(heard);
+      else store.hear(heard);
     });
     try {
       const batches = await storage.load();
       store.state = replay(batches);
       store.batches = store.uniqueBatches(batches);
       loaded = true;
-      for (const heard of buffer) store.receive(heard);
+      for (const heard of buffer) store.hear(heard);
       await store.recovered();
       await store.hearAcknowledged(store.batches);
       return store;
@@ -154,6 +171,14 @@ export class PosStore {
 
   async commit(batch: CommandBatch): Promise<void> {
     await this.run(() => batch);
+  }
+
+  receivedUpTo(): number {
+    throw new Error("not implemented");
+  }
+
+  async receive(received: readonly ServerBatch[]): Promise<void> {
+    throw new Error(`not implemented: ${received.length}`);
   }
 
   refresh(): Promise<PosState> {
@@ -222,7 +247,7 @@ export class PosStore {
   private async applyUnheardBatches(): Promise<void> {
     if ((await this.storage.count()) === this.batches.length) return;
     for (const [position, batch] of (await this.storage.load()).entries()) {
-      if (!isKnown(this.state, batch)) this.receive({ batch, position });
+      if (!isKnown(this.state, batch)) this.hear({ batch, position });
     }
   }
 
@@ -243,7 +268,7 @@ export class PosStore {
     ];
   }
 
-  private receive(heard: HeardBatch): void {
+  private hear(heard: HeardBatch): void {
     if (this.problem) return;
     if (this.recovery) {
       this.buffered.push(heard);

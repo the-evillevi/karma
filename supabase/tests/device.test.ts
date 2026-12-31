@@ -62,7 +62,7 @@ describe("EVL-208 Karma con un Supabase real", () => {
       carlos.password,
     );
     await karma.business.keepSession(accountId);
-    await karma.backup.send();
+    await karma.backup.sync();
 
     expect(karma.store.pendingBatches()).toEqual([]);
     expect((await operationsOf(carlos)).map(({ batch }) => batch)).toEqual(
@@ -78,7 +78,7 @@ describe("EVL-208 Karma con un Supabase real", () => {
     await karma.business.keepSession(carlos.id);
 
     const reopened = await openKarma(carlos, karma.storage);
-    await reopened.backup.send();
+    await reopened.backup.sync();
     expect(reopened.store.hasPending()).toBe(false);
     expect(await operationsOf(carlos)).toHaveLength(sales.length + 2);
   });
@@ -89,7 +89,7 @@ describe("EVL-208 Karma con un Supabase real", () => {
     await karma.business.authenticate(carlos.email, carlos.password);
     await karma.business.keepSession(carlos.id);
     await carlos.client.auth.signOut({ scope: "global" });
-    await karma.backup.send();
+    await karma.backup.sync();
     expect(karma.business.isConnected()).toBe(false);
     expect(karma.store.hasPending()).toBe(true);
     expect(await storedOperations(carlos)).toBe(0);

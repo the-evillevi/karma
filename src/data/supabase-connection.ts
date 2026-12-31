@@ -185,6 +185,10 @@ export function connectSupabase({
       if (!isPushResult(result)) throw unexpectedAnswer(result);
       return result;
     },
+    batchesAfter: async () => {
+      throw new Error("not implemented");
+    },
+    subscribeToBatches: () => () => {},
     authenticate: async (email, password) => {
       if (!url || !publishableKey) {
         throw new AccountSignInError("not-configured");

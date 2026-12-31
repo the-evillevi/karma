@@ -21,7 +21,7 @@ export type BackupOptions = {
 
 export class Backup {
   private started = false;
-  private sending: Promise<void> | null = null;
+  private syncing: Promise<void> | null = null;
   private requested = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
 
@@ -29,28 +29,32 @@ export class Backup {
 
   start(): () => void {
     const { store, business } = this.options;
-    const send = () => void this.send();
-    const unsubscribeStore = store.subscribe(send);
-    const unsubscribeBusiness = business.subscribe(send);
-    window.addEventListener("online", send);
+    const sync = () => void this.sync();
+    const unsubscribeStore = store.subscribe(sync);
+    const unsubscribeBusiness = business.subscribe(sync);
+    window.addEventListener("online", sync);
     this.started = true;
-    send();
+    sync();
     return () => {
       this.started = false;
       clearTimeout(this.retry);
       unsubscribeStore();
       unsubscribeBusiness();
-      window.removeEventListener("online", send);
+      window.removeEventListener("online", sync);
     };
   }
 
-  send(): Promise<void> {
+  sync(): Promise<void> {
     this.requested = true;
-    this.sending ??= this.sendWhileRequested().finally(() => {
-      this.sending = null;
+    this.syncing ??= this.syncWhileRequested().finally(() => {
+      this.syncing = null;
       this.retryLater();
     });
-    return this.sending;
+    return this.syncing;
+  }
+
+  async catchUp(): Promise<void> {
+    throw new Error("not implemented");
   }
 
   async register(): Promise<boolean> {
@@ -71,7 +75,7 @@ export class Backup {
     }
   }
 
-  private async sendWhileRequested(): Promise<void> {
+  private async syncWhileRequested(): Promise<void> {
     const { store, business } = this.options;
     try {
       while (this.requested) {
@@ -100,6 +104,6 @@ export class Backup {
   private retryLater(): void {
     clearTimeout(this.retry);
     if (!this.started || !this.options.store.hasPending()) return;
-    this.retry = setTimeout(() => void this.send(), RETRY_MS);
+    this.retry = setTimeout(() => void this.sync(), RETRY_MS);
   }
 }

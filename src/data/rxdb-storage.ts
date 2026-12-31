@@ -130,6 +130,12 @@ export async function createRxdbStorage(options: {
       return found.map(({ commandId }) => commandId);
     },
     sendInTurn: (task) => inTurn(options.name, task),
+    storeReceived: async () => {
+      throw new Error("not implemented");
+    },
+    receiptsAfter: async () => [],
+    lastReceived: async () => 0,
+    subscribeToReceived: () => () => {},
     exclusive: (task) => exclusive(options.name, task),
     load: async () => {
       const { documents } = await stored.query(everyBatchInOrder);
