@@ -357,7 +357,7 @@ describe("EVL-208 [C] Cuándo se envía", () => {
     expect(tablet.store.hasPending()).toBe(false);
   });
 
-  it("tries every 30 seconds only while something is pending", async () => {
+  it("sends again every 30 seconds until nothing is pending", async () => {
     const tablet = await startedDevice();
     stop = tablet.backup.start();
     tablet.server.setReachable(false);
@@ -369,6 +369,10 @@ describe("EVL-208 [C] Cuándo se envía", () => {
     expect(tablet.store.hasPending()).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
     expect(tablet.store.hasPending()).toBe(false);
+    const sent = tablet.server.pushed.length;
+    await vi.advanceTimersByTimeAsync(HALF_MINUTE * 2);
+    expect(tablet.server.pushed).toHaveLength(sent);
+    stop();
     expect(vi.getTimerCount()).toBe(0);
   });
 

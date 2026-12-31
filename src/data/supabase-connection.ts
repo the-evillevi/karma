@@ -1,8 +1,12 @@
 import { createClient, isAuthApiError } from "@supabase/supabase-js";
-import type { AuthError, SupabaseClient } from "@supabase/supabase-js";
+import type {
+  AuthError,
+  RealtimeChannel,
+  SupabaseClient,
+} from "@supabase/supabase-js";
 import { AccountSignInError } from "./business-account.ts";
 import type { BusinessConnection, SignInFailure } from "./business-account.ts";
-import type { SyncServer } from "./sync.ts";
+import type { ServerPage, SyncServer } from "./sync.ts";
 import type { PushResult } from "../domain/sync.ts";
 
 export type SupabaseConnection = BusinessConnection & SyncServer;
@@ -43,6 +47,17 @@ const PUSH_RESULTS: readonly unknown[] = ["accepted", "duplicate", "conflict"];
 
 function isPushResult(answer: unknown): answer is PushResult {
   return PUSH_RESULTS.includes(answer);
+}
+
+const PAGE_SIZE = 500;
+
+function isServerPage(answer: unknown): answer is ServerPage {
+  const page = answer as Partial<ServerPage> | null;
+  return (
+    Array.isArray(page?.batches) &&
+    page.batches.every(({ serverSeq }) => Number.isSafeInteger(serverSeq)) &&
+    typeof page.hasMore === "boolean"
+  );
 }
 
 function unexpectedAnswer(answer: unknown): Error {
@@ -102,9 +117,44 @@ export function connectSupabase({
   const trial = new Map<string, string>();
   let signingIn: SupabaseClient | undefined;
   let connected: SupabaseClient | undefined;
+  let notices: RealtimeChannel | undefined;
+  const batchListeners = new Set<(serverSeq: number) => void>();
 
   function notify() {
+    listenForBatches();
     for (const listener of listeners) listener();
+  }
+
+  function listenForBatches() {
+    const accountId = accountOf(storedSession() ?? undefined);
+    const listening = batchListeners.size > 0 && accountId !== null;
+    if (listening === (notices !== undefined)) return;
+    const client = connectedClient();
+    if (!listening || !client) {
+      stopListening();
+      return;
+    }
+    const joined = client
+      .channel(`operations:${accountId}`, { config: { private: true } })
+      .on<{ serverSeq: number }>(
+        "broadcast",
+        { event: "batch-stored" },
+        ({ payload: { serverSeq } }) => {
+          for (const listener of batchListeners) listener(serverSeq);
+        },
+      );
+    notices = joined;
+    client.realtime.setAuth().then(
+      () => {
+        if (notices === joined) joined.subscribe();
+      },
+      (error: unknown) => console.error(error),
+    );
+  }
+
+  function stopListening() {
+    if (notices) void connected?.removeChannel(notices);
+    notices = undefined;
   }
 
   function changeSession(change: () => void) {
@@ -146,8 +196,10 @@ export function connectSupabase({
   }
 
   function askAgainAfterReconnecting() {
+    stopListening();
     void connected?.auth.dispose();
     connected = undefined;
+    listenForBatches();
   }
 
   window.addEventListener("online", askAgainAfterReconnecting);
@@ -185,10 +237,22 @@ export function connectSupabase({
       if (!isPushResult(result)) throw unexpectedAnswer(result);
       return result;
     },
-    batchesAfter: async () => {
-      throw new Error("not implemented");
+    batchesAfter: async (serverSeq) => {
+      const page = await call("batches_after", {
+        after_seq: serverSeq,
+        page_size: PAGE_SIZE,
+      });
+      if (!isServerPage(page)) throw unexpectedAnswer(page);
+      return page;
     },
-    subscribeToBatches: () => () => {},
+    subscribeToBatches: (listener) => {
+      batchListeners.add(listener);
+      listenForBatches();
+      return () => {
+        batchListeners.delete(listener);
+        listenForBatches();
+      };
+    },
     authenticate: async (email, password) => {
       if (!url || !publishableKey) {
         throw new AccountSignInError("not-configured");
@@ -230,7 +294,9 @@ export function connectSupabase({
         const cleared = key === null;
         const changed =
           key === SESSION_KEY && (oldValue === null) !== (newValue === null);
-        if (cleared || changed) listener();
+        if (!cleared && !changed) return;
+        listenForBatches();
+        listener();
       };
       listeners.add(listener);
       window.addEventListener("storage", hearOtherTabs);

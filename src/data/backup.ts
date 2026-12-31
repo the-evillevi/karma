@@ -5,12 +5,13 @@ import {
 } from "../domain/devices.ts";
 import type { Actor, CommandMeta } from "../domain/journal.ts";
 import { accountActor, isKnownUser } from "../domain/users.ts";
+import { AccountSignInError } from "./business-account.ts";
 import type { BusinessConnection } from "./business-account.ts";
 import type { PosStore } from "./pos-store.ts";
 import { syncPending } from "./sync.ts";
 import type { SyncServer } from "./sync.ts";
 
-const RETRY_MS = 30_000;
+const ASK_AGAIN_MS = 30_000;
 
 export type BackupOptions = {
   store: PosStore;
@@ -23,38 +24,55 @@ export class Backup {
   private started = false;
   private syncing: Promise<void> | null = null;
   private requested = false;
-  private retry: ReturnType<typeof setTimeout> | undefined;
+  private mustAsk = false;
+  private announced = 0;
+  private next: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: BackupOptions) {}
 
   start(): () => void {
-    const { store, business } = this.options;
-    const sync = () => void this.sync();
-    const unsubscribeStore = store.subscribe(sync);
-    const unsubscribeBusiness = business.subscribe(sync);
-    window.addEventListener("online", sync);
+    const { store, business, server } = this.options;
+    const ask = () => void this.sync();
+    const unsubscribeStore = store.subscribe(() => void this.syncIfNeeded());
+    const unsubscribeBusiness = business.subscribe(ask);
+    const unsubscribeServer = server.subscribeToBatches((serverSeq) => {
+      this.announced = Math.max(this.announced, serverSeq);
+      void this.syncIfNeeded();
+    });
+    window.addEventListener("online", ask);
+    window.addEventListener("visibilitychange", ask);
     this.started = true;
-    sync();
+    ask();
     return () => {
       this.started = false;
-      clearTimeout(this.retry);
+      clearTimeout(this.next);
       unsubscribeStore();
       unsubscribeBusiness();
-      window.removeEventListener("online", sync);
+      unsubscribeServer();
+      window.removeEventListener("online", ask);
+      window.removeEventListener("visibilitychange", ask);
     };
   }
 
   sync(): Promise<void> {
-    this.requested = true;
-    this.syncing ??= this.syncWhileRequested().finally(() => {
-      this.syncing = null;
-      this.retryLater();
-    });
-    return this.syncing;
+    this.mustAsk = true;
+    return this.syncIfNeeded();
   }
 
   async catchUp(): Promise<void> {
-    throw new Error("not implemented");
+    const { store, business, server } = this.options;
+    const accountId = await business.accountId();
+    const { users } = store.getState();
+    if (!accountId) throw new AccountSignInError("unavailable");
+    if (users.length > 0 && !isKnownUser(users, accountId)) {
+      throw new AccountSignInError("other-account");
+    }
+    let hasMore = true;
+    while (hasMore) {
+      const page = await server.batchesAfter(store.receivedUpTo());
+      await store.receive(page.batches);
+      hasMore = page.hasMore;
+    }
   }
 
   async register(): Promise<boolean> {
@@ -75,19 +93,40 @@ export class Backup {
     }
   }
 
+  private syncIfNeeded(): Promise<void> {
+    this.requested = true;
+    this.syncing ??= this.syncWhileRequested().finally(() => {
+      this.syncing = null;
+      this.askLater();
+    });
+    return this.syncing;
+  }
+
   private async syncWhileRequested(): Promise<void> {
-    const { store, business } = this.options;
-    try {
-      while (this.requested) {
-        this.requested = false;
-        const accountId = await business.accountId();
-        if (accountId && store.hasPending()) {
-          await store.sendInTurn(() => this.sendPending());
-        }
+    while (this.requested) {
+      this.requested = false;
+      try {
+        await this.sendAndReceive();
+      } catch (error) {
+        console.error(error);
       }
-    } catch (error) {
-      console.error(error);
     }
+  }
+
+  private async sendAndReceive(): Promise<void> {
+    const { store, business } = this.options;
+    if (!(await business.accountId())) return;
+    if (!store.hasPending() && !this.isBehind()) return;
+    await store.sendInTurn(async () => {
+      if (store.hasPending()) await this.sendPending();
+      if (!this.isBehind()) return;
+      this.mustAsk = false;
+      await this.catchUp();
+    });
+  }
+
+  private isBehind(): boolean {
+    return this.mustAsk || this.announced > this.options.store.receivedUpTo();
   }
 
   private async sendPending(): Promise<void> {
@@ -101,9 +140,9 @@ export class Backup {
     });
   }
 
-  private retryLater(): void {
-    clearTimeout(this.retry);
-    if (!this.started || !this.options.store.hasPending()) return;
-    this.retry = setTimeout(() => void this.sync(), RETRY_MS);
+  private askLater(): void {
+    clearTimeout(this.next);
+    if (!this.started) return;
+    this.next = setTimeout(() => void this.sync(), ASK_AGAIN_MS);
   }
 }

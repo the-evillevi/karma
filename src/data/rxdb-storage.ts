@@ -1,7 +1,8 @@
 import { createRxDatabase, RxError } from "rxdb";
 import type { RxCollection, RxJsonSchema, RxStorage } from "rxdb";
 import type { CommandBatch } from "../domain/journal.ts";
-import type { JournalStorage } from "./pos-store.ts";
+import { receiptsOf } from "./pos-store.ts";
+import type { JournalStorage, Receipt } from "./pos-store.ts";
 
 export type RxdbJournalStorage = JournalStorage & { close(): Promise<void> };
 
@@ -60,6 +61,8 @@ async function insertOnce(insert: () => Promise<unknown>): Promise<void> {
   }
 }
 
+const ALREADY_STORED = 409;
+
 type AcknowledgementDocument = { commandId: string };
 
 const acknowledgementsSchema: RxJsonSchema<AcknowledgementDocument> = {
@@ -89,6 +92,30 @@ export const batchesSchema: RxJsonSchema<BatchDocument> = {
   indexes: ["seq"],
 };
 
+type ReceivedDocument = Omit<Receipt, "batch"> & {
+  place: string;
+  batch?: CommandBatch;
+};
+
+const PLACE_LENGTH = String(Number.MAX_SAFE_INTEGER).length;
+
+function placeOf(serverSeq: number): string {
+  return String(serverSeq).padStart(PLACE_LENGTH, "0");
+}
+
+const receivedSchema: RxJsonSchema<ReceivedDocument> = {
+  version: 0,
+  primaryKey: "place",
+  type: "object",
+  properties: {
+    place: { type: "string", maxLength: PLACE_LENGTH },
+    serverSeq: { type: "integer" },
+    commandId: { type: "string" },
+    batch: { type: "object", additionalProperties: true },
+  },
+  required: ["place", "serverSeq", "commandId"],
+};
+
 export async function createRxdbStorage(options: {
   name: string;
   storage: RxStorage<unknown, unknown>;
@@ -98,6 +125,7 @@ export async function createRxdbStorage(options: {
     {
       command_batches: RxCollection<BatchDocument>;
       acknowledgements: RxCollection<AcknowledgementDocument>;
+      received_batches: RxCollection<ReceivedDocument>;
     },
     unknown,
     unknown
@@ -106,13 +134,17 @@ export async function createRxdbStorage(options: {
     await database.addCollections({
       command_batches: { schema: batchesSchema },
       acknowledgements: { schema: acknowledgementsSchema },
+      received_batches: { schema: receivedSchema },
     });
   } catch (error) {
     await database.close();
     throw error;
   }
   const collection = database.command_batches;
-  const { acknowledgements } = database;
+  const { acknowledgements, received_batches: receivedBatches } = database;
+  const lastReceipt = receivedBatches
+    .find({ selector: {}, sort: [{ place: "desc" }], limit: 1 })
+    .getPreparedQuery();
   const stored = collection.storageInstance;
   const everyBatchInOrder = collection
     .find({ selector: {}, sort: [{ seq: "asc" }] })
@@ -130,12 +162,48 @@ export async function createRxdbStorage(options: {
       return found.map(({ commandId }) => commandId);
     },
     sendInTurn: (task) => inTurn(options.name, task),
-    storeReceived: async () => {
-      throw new Error("not implemented");
+    storeReceived: async (received) => {
+      const own = await stored.findDocumentsById(
+        received.map(({ batch }) => batch.commandId),
+        false,
+      );
+      const ownIds = new Set(own.map(({ commandId }) => commandId));
+      const { error } = await receivedBatches.bulkInsert(
+        receiptsOf(received, ownIds).map(({ batch, ...receipt }) => ({
+          ...receipt,
+          place: placeOf(receipt.serverSeq),
+          ...(batch ? { batch: structuredClone(batch) } : {}),
+        })),
+      );
+      const failed = error.find(({ status }) => status !== ALREADY_STORED);
+      if (failed) throw new Error(`Could not store ${failed.documentId}`);
     },
-    receiptsAfter: async () => [],
-    lastReceived: async () => 0,
-    subscribeToReceived: () => () => {},
+    receiptsAfter: async (serverSeq) => {
+      const { documents } = await receivedBatches.storageInstance.query(
+        receivedBatches
+          .find({
+            selector: { place: { $gt: placeOf(serverSeq) } },
+            sort: [{ place: "asc" }],
+          })
+          .getPreparedQuery(),
+      );
+      return documents.map((document) => ({
+        serverSeq: document.serverSeq,
+        commandId: document.commandId,
+        batch: structuredClone(document.batch ?? null),
+      }));
+    },
+    lastReceived: async () => {
+      const { documents } =
+        await receivedBatches.storageInstance.query(lastReceipt);
+      return documents.at(0)?.serverSeq ?? 0;
+    },
+    subscribeToReceived: (listener) => {
+      const subscription = receivedBatches.eventBulks$.subscribe(() =>
+        listener(),
+      );
+      return () => subscription.unsubscribe();
+    },
     exclusive: (task) => exclusive(options.name, task),
     load: async () => {
       const { documents } = await stored.query(everyBatchInOrder);

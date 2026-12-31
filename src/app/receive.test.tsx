@@ -45,7 +45,7 @@ const mesa3 = (state: PosState = emptyState()) =>
 async function openTablet() {
   const server = fakeServer();
   const app = await renderApp(<App />, {
-    as: "admin",
+    as: "barra",
     users: CAFE_USERS,
     business: fakeConnection(),
     server,
@@ -64,7 +64,12 @@ const order = () =>
 describe("EVL-209 [A] Las pantallas reciben operaciones", () => {
   it("[A] Una operación ajena no borra lo que estoy capturando", async () => {
     const { store, receive } = await openTablet();
-    await userEvent.click(menu().getByRole("button", { name: /^Latte/ }));
+    await userEvent.click(
+      menu().getByRole("button", { name: /^Latte\s*\$65\.00/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Agregar · $65.00" }),
+    );
     await receive(mesa3());
     await waitFor(() => expect(openOrders(store.getState())).toHaveLength(1));
     expect(order().getAllByText(/^Latte/)).not.toHaveLength(0);

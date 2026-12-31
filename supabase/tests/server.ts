@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import type { ServerPage } from "../../src/data/sync.ts";
 import type { CommandBatch } from "../../src/domain/journal.ts";
 
 function required(name: string): string {
@@ -71,6 +72,19 @@ export async function register(client: SupabaseClient, deviceId: string) {
     device_id: deviceId,
   });
   return error ? `refused ${error.code}` : (data as string);
+}
+
+export async function receive(
+  client: SupabaseClient,
+  after: number,
+  pageSize = 500,
+) {
+  const { data, error } = await client.rpc("batches_after", {
+    after_seq: after,
+    page_size: pageSize,
+  });
+  if (error) return `refused ${error.code}` as const;
+  return data as ServerPage;
 }
 
 export async function storedOperations({ id }: TestAccount): Promise<number> {
