@@ -1,4 +1,8 @@
-import { createClient, isAuthApiError } from "@supabase/supabase-js";
+import {
+  REALTIME_SUBSCRIBE_STATES,
+  createClient,
+  isAuthApiError,
+} from "@supabase/supabase-js";
 import type {
   AuthError,
   RealtimeChannel,
@@ -118,7 +122,10 @@ export function connectSupabase({
   let signingIn: SupabaseClient | undefined;
   let connected: SupabaseClient | undefined;
   let notices: RealtimeChannel | undefined;
-  const batchListeners = new Set<(serverSeq: number) => void>();
+  const batchListeners = new Set<{
+    onBatch: (serverSeq: number) => void;
+    onListening: () => void;
+  }>();
 
   function notify() {
     listenForBatches();
@@ -140,13 +147,17 @@ export function connectSupabase({
         "broadcast",
         { event: "batch-stored" },
         ({ payload: { serverSeq } }) => {
-          for (const listener of batchListeners) listener(serverSeq);
+          for (const { onBatch } of batchListeners) onBatch(serverSeq);
         },
       );
     notices = joined;
     client.realtime.setAuth().then(
       () => {
-        if (notices === joined) joined.subscribe();
+        if (notices !== joined) return;
+        joined.subscribe((status) => {
+          if (status !== REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) return;
+          for (const { onListening } of batchListeners) onListening();
+        });
       },
       (error: unknown) => console.error(error),
     );
@@ -245,7 +256,8 @@ export function connectSupabase({
       if (!isServerPage(page)) throw unexpectedAnswer(page);
       return page;
     },
-    subscribeToBatches: (listener) => {
+    subscribeToBatches: (onBatch, onListening) => {
+      const listener = { onBatch, onListening };
       batchListeners.add(listener);
       listenForBatches();
       return () => {

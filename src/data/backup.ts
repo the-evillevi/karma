@@ -12,6 +12,7 @@ import { syncPending } from "./sync.ts";
 import type { SyncServer } from "./sync.ts";
 
 const ASK_AGAIN_MS = 30_000;
+const RETRY_MS = [1000, 2000, 5000, 10_000];
 
 export type BackupOptions = {
   store: PosStore;
@@ -27,6 +28,7 @@ export class Backup {
   private mustAsk = false;
   private registered = false;
   private announced = 0;
+  private failures = 0;
   private next: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: BackupOptions) {}
@@ -34,14 +36,18 @@ export class Backup {
   start(): () => void {
     const { store, business, server } = this.options;
     const ask = () => void this.sync();
+    const askAfresh = () => {
+      this.failures = 0;
+      ask();
+    };
     const unsubscribeStore = store.subscribe(() => void this.syncIfNeeded());
     const unsubscribeBusiness = business.subscribe(ask);
     const unsubscribeServer = server.subscribeToBatches((serverSeq) => {
       this.announced = Math.max(this.announced, serverSeq);
       void this.syncIfNeeded();
-    });
-    window.addEventListener("online", ask);
-    window.addEventListener("visibilitychange", ask);
+    }, askAfresh);
+    window.addEventListener("online", askAfresh);
+    window.addEventListener("visibilitychange", askAfresh);
     this.started = true;
     ask();
     return () => {
@@ -50,8 +56,8 @@ export class Backup {
       unsubscribeStore();
       unsubscribeBusiness();
       unsubscribeServer();
-      window.removeEventListener("online", ask);
-      window.removeEventListener("visibilitychange", ask);
+      window.removeEventListener("online", askAfresh);
+      window.removeEventListener("visibilitychange", askAfresh);
     };
   }
 
@@ -120,12 +126,19 @@ export class Backup {
     if (!store.hasPending() && !this.isBehind() && this.registered) return;
     await store.sendInTurn(async () => {
       if (store.hasPending()) await this.sendPending();
-      if (this.isBehind()) {
-        this.mustAsk = false;
-        await this.catchUp();
-      }
+      if (this.isBehind()) await this.askForMissing();
       this.registered = await this.register();
     });
+  }
+
+  private async askForMissing(): Promise<void> {
+    this.mustAsk = false;
+    try {
+      await this.catchUp();
+    } catch (error) {
+      this.mustAsk = true;
+      throw error;
+    }
   }
 
   private isBehind(): boolean {
@@ -146,6 +159,9 @@ export class Backup {
   private askLater(): void {
     clearTimeout(this.next);
     if (!this.started) return;
-    this.next = setTimeout(() => void this.sync(), ASK_AGAIN_MS);
+    const isUpToDate = !this.options.store.hasPending() && !this.isBehind();
+    const wait = isUpToDate ? undefined : RETRY_MS[this.failures];
+    this.failures = isUpToDate ? 0 : this.failures + 1;
+    this.next = setTimeout(() => void this.sync(), wait ?? ASK_AGAIN_MS);
   }
 }
