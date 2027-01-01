@@ -13,6 +13,7 @@ export function fakeServer(
   const pushed: string[] = [];
   const askedAfter: number[] = [];
   const listeners = new Set<(serverSeq: number) => void>();
+  const listening = new Set<() => void>();
   let reachable = true;
   let losingAnswers = false;
   let announcing = true;
@@ -52,10 +53,12 @@ export function fakeServer(
           hasMore: serverSeq + page.length < log.length,
         };
       }),
-    subscribeToBatches: (listener) => {
-      listeners.add(listener);
+    subscribeToBatches: (onBatch, onListening) => {
+      listeners.add(onBatch);
+      listening.add(onListening);
       return () => {
-        listeners.delete(listener);
+        listeners.delete(onBatch);
+        listening.delete(onListening);
       };
     },
   };
@@ -73,6 +76,10 @@ export function fakeServer(
     },
     setAnnouncing: (next: boolean) => {
       announcing = next;
+    },
+    resumeAnnouncing: () => {
+      announcing = true;
+      for (const onListening of listening) onListening();
     },
   };
 }

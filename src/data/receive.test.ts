@@ -358,6 +358,37 @@ describe("EVL-209 [A] Lo que se guarda al recibir", () => {
     expect(openOrders(tablet.store.getState())).toHaveLength(1);
   });
 
+  async function saleMissedWhileOffline() {
+    const server = fakeServer();
+    const tablet = await online("tablet", server);
+    const phone = await registeredDevice(server, "telefono");
+    server.setAnnouncing(false);
+    await phone.capture(sofi, saveMesa3());
+    await phone.backup.sync();
+    server.setReachable(false);
+    await vi.advanceTimersByTimeAsync(HALF_MINUTE * 4);
+    expect(openOrders(tablet.store.getState())).toEqual([]);
+    return { server, tablet };
+  }
+
+  it("asks again within seconds when the network is announced before it answers", async () => {
+    const { server, tablet } = await saleMissedWhileOffline();
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(2000);
+    server.setReachable(true);
+    expect(openOrders(tablet.store.getState())).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(openOrders(tablet.store.getState())).toHaveLength(1);
+  });
+
+  it("asks for what it missed when the live notices return", async () => {
+    const { server, tablet } = await saleMissedWhileOffline();
+    server.setReachable(true);
+    server.resumeAnnouncing();
+    await settled();
+    expect(openOrders(tablet.store.getState())).toHaveLength(1);
+  });
+
   it("asks once for each operation, own or foreign", async () => {
     const server = fakeServer();
     const tablet = await online("tablet", server);

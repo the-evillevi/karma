@@ -357,21 +357,29 @@ describe("EVL-208 [C] Cuándo se envía", () => {
     expect(tablet.store.hasPending()).toBe(false);
   });
 
-  it("sends again every 30 seconds until nothing is pending", async () => {
+  it("sends again within seconds, and then every 30 seconds, until nothing is pending", async () => {
     const tablet = await startedDevice();
     stop = tablet.backup.start();
+    await settled();
     tablet.server.setReachable(false);
+    const { accountId } = tablet.business;
+    const began = Date.now();
+    const attempts = new Set<number>();
+    tablet.business.accountId = () => {
+      attempts.add((Date.now() - began) / 1000);
+      return accountId();
+    };
     await tablet.newAccount();
-    await vi.advanceTimersByTimeAsync(HALF_MINUTE * 2);
+    await vi.advanceTimersByTimeAsync(77_000);
+    expect([...attempts]).toEqual([0, 1, 3, 8, 18, 48]);
     expect(tablet.store.hasPending()).toBe(true);
     tablet.server.setReachable(true);
-    await vi.advanceTimersByTimeAsync(HALF_MINUTE - 1000);
-    expect(tablet.store.hasPending()).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
     expect(tablet.store.hasPending()).toBe(false);
     const sent = tablet.server.pushed.length;
     await vi.advanceTimersByTimeAsync(HALF_MINUTE * 2);
     expect(tablet.server.pushed).toHaveLength(sent);
+    expect([...attempts].slice(-3)).toEqual([78, 108, 138]);
     stop();
     expect(vi.getTimerCount()).toBe(0);
   });

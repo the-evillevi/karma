@@ -8,7 +8,10 @@ export interface SyncServer {
   registerDevice(deviceId: string): Promise<string>;
   push(batch: CommandBatch): Promise<PushResult>;
   batchesAfter(serverSeq: number): Promise<ServerPage>;
-  subscribeToBatches(listener: (serverSeq: number) => void): () => void;
+  subscribeToBatches(
+    onBatch: (serverSeq: number) => void,
+    onListening: () => void,
+  ): () => void;
 }
 
 export type SyncReport = {

@@ -79,8 +79,9 @@ test("[A] Al reconectar llega sólo lo que faltaba", async ({
   await expect
     .poll(() => onTablet.log().at(-1)?.events[0].type)
     .toBe("order-saved");
-  onTablet.setReachable(true);
   await tablet.context().setOffline(false);
+  await tablet.waitForTimeout(1500);
+  onTablet.setReachable(true);
 
   await test.step("[A] Una operación ajena no borra lo que estoy capturando", async () => {
     await expect(

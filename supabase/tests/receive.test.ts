@@ -105,7 +105,8 @@ describe("EVL-209 [A] Avisos en tiempo real", () => {
     const [carlos, other] = [await newAccount(), await newAccount()];
     const business = await connected(carlos);
     const heard = vi.fn();
-    const stop = business.subscribeToBatches(heard);
+    const listening = vi.fn();
+    const stop = business.subscribeToBatches(heard, listening);
     const change = (index: number) => ({
       ...meta(`cambio-${index}`, admin),
       events: [{ type: "tables-configured" as const, count: index }],
@@ -121,6 +122,7 @@ describe("EVL-209 [A] Avisos en tiempo real", () => {
       { timeout: LIVE_NOTICE_MS, interval: 1000 },
     );
     stop();
+    expect(listening).toHaveBeenCalled();
     const own = (await operationsOf(carlos)).map(
       ({ server_seq }) => server_seq as number,
     );
