@@ -458,6 +458,27 @@ describe("EVL-208 [B] Llamadas a Supabase", () => {
     expect(connection.isConnected()).toBe(true);
   });
 
+  it("asks only for what it is missing", async () => {
+    const page = { batches: [{ serverSeq: 11, batch: sale }], hasMore: true };
+    const calls = supabaseReplies(() => answer(200, page));
+    const connection = await connected();
+    expect(await connection.batchesAfter(10)).toEqual(page);
+    expect(calls).toMatchObject([
+      { path: "/rest/v1/rpc/batches_after", body: { after_seq: 10 } },
+    ]);
+  });
+
+  it.each([
+    ["nothing", null],
+    ["a list", []],
+    ["operations without their place", { batches: [{}], hasMore: false }],
+    ["a page that does not say if it is the last", { batches: [] }],
+  ])("does not take %s for a page of operations", async (_name, reply) => {
+    supabaseReplies(() => answer(200, reply));
+    const connection = await connected();
+    await expect(connection.batchesAfter(0)).rejects.toThrow("Unexpected");
+  });
+
   it("does not call anyone without the address of the project", async () => {
     const connection = connectSupabase({ url: "", publishableKey: "" });
     await expect(connection.push(sale)).rejects.toThrow(AccountSignInError);

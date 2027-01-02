@@ -31,13 +31,13 @@ If a scenario is ambiguous or missing, stop and ask; don't invent behavior. Only
 5. Refactor while green, then move to the next scenario.
 6. `pnpm check` before opening the PR.
 
-| Command              | Use                                                                                                                                                                                                                                                               |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:domain`   | Fast inner loop (pure domain tests, about a second)                                                                                                                                                                                                               |
-| `pnpm test`          | All tests                                                                                                                                                                                                                                                         |
-| `pnpm check`         | Full gate: format, lint, types, tests, build. CI runs this.                                                                                                                                                                                                       |
-| `pnpm test:e2e`      | Real-browser flows (Playwright) against the production build                                                                                                                                                                                                      |
-| `pnpm test:supabase` | Permissions and sends against a real Postgres. First `supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,mailpit,supavisor` and `supabase status -o env > supabase/status.local`; `supabase db reset` after changing a migration |
+| Command              | Use                                                                                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:domain`   | Fast inner loop (pure domain tests, about a second)                                                                                                                                                                                                      |
+| `pnpm test`          | All tests                                                                                                                                                                                                                                                |
+| `pnpm check`         | Full gate: format, lint, types, tests, build. CI runs this.                                                                                                                                                                                              |
+| `pnpm test:e2e`      | Real-browser flows (Playwright) against the production build                                                                                                                                                                                             |
+| `pnpm test:supabase` | Permissions and sends against a real Postgres. First `supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,mailpit,supavisor` and `supabase status -o env > supabase/status.local`; `supabase db reset` after changing a migration |
 
 ## Code layout
 

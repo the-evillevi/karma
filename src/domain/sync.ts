@@ -1,6 +1,8 @@
 import { batchFingerprint } from "./journal.ts";
 import type { CommandBatch } from "./journal.ts";
 
+export type ServerBatch = { serverSeq: number; batch: CommandBatch };
+
 export type PushResult = "accepted" | "duplicate" | "conflict";
 
 export function receiveBatch(

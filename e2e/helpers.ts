@@ -13,9 +13,10 @@ export async function typePin(page: Page, pin: string): Promise<void> {
 export async function signInBusiness(
   page: Page,
   { email, password } = BUSINESS,
-): Promise<void> {
-  await fakeSupabase(page.context());
+): ReturnType<typeof fakeSupabase> {
+  const supabase = await fakeSupabase(page.context());
   await fillAccount(page, { email, password });
+  return supabase;
 }
 
 export async function fillAccount(
@@ -40,8 +41,10 @@ export async function createUser(
   await expect(dialog).toBeHidden();
 }
 
-export async function authorizeDevice(page: Page): Promise<void> {
-  await signInBusiness(page);
+export async function authorizeDevice(
+  page: Page,
+): ReturnType<typeof fakeSupabase> {
+  const supabase = await signInBusiness(page);
   await expect(page.getByText("Crea tu PIN de Admin")).toBeVisible();
   await typePin(page, PIN.admin);
   await expect(page.getByText("Repite tu PIN")).toBeVisible();
@@ -50,6 +53,7 @@ export async function authorizeDevice(page: Page): Promise<void> {
   await createUser(page, { name: "Barra", role: "Barra", pin: PIN.barra });
   await createUser(page, { name: "Mesero", role: "Mesero", pin: PIN.mesero });
   await page.getByRole("button", { name: "Salir" }).click();
+  return supabase;
 }
 
 export async function signIn(page: Page, pin: string): Promise<void> {

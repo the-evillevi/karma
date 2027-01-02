@@ -1,7 +1,20 @@
 import type { CommandBatch, PosState } from "../domain/journal.ts";
-import { applyBatch, replay } from "../domain/journal.ts";
+import {
+  JournalConflictError,
+  applyBatch,
+  batchFingerprint,
+  emptyState,
+  replay,
+} from "../domain/journal.ts";
+import type { ServerBatch } from "../domain/sync.ts";
 
 export type BatchListener = (batch: CommandBatch, position: number) => void;
+
+export type Receipt = {
+  serverSeq: number;
+  commandId: string;
+  batch: CommandBatch | null;
+};
 
 export interface JournalStorage {
   load(): Promise<CommandBatch[]>;
@@ -12,6 +25,10 @@ export interface JournalStorage {
   acknowledge(commandId: string): Promise<void>;
   acknowledgedAmong(commandIds: readonly string[]): Promise<string[]>;
   sendInTurn(task: () => Promise<void>): Promise<void>;
+  storeReceived(received: readonly ServerBatch[]): Promise<void>;
+  receiptsAfter(serverSeq: number): Promise<Receipt[]>;
+  lastReceived(): Promise<number>;
+  subscribeToReceived(listener: () => void): () => void;
 }
 
 export class StorageWriteError extends Error {
@@ -28,12 +45,25 @@ export class StoreOutOfSyncError extends Error {
   }
 }
 
+export function receiptsOf(
+  received: readonly ServerBatch[],
+  ownCommandIds: ReadonlySet<string>,
+): Receipt[] {
+  return received.map(({ serverSeq, batch }) => ({
+    serverSeq,
+    commandId: batch.commandId,
+    batch: ownCommandIds.has(batch.commandId) ? null : batch,
+  }));
+}
+
 export function createMemoryStorage(
   initial: readonly CommandBatch[] = [],
 ): JournalStorage {
   const batches = structuredClone([...initial]);
   const listeners = new Set<BatchListener>();
   const acknowledged = new Set<string>();
+  const receipts: Receipt[] = [];
+  const receiptListeners = new Set<() => void>();
   let queue = Promise.resolve();
   let sending = false;
   return {
@@ -59,6 +89,25 @@ export function createMemoryStorage(
         sending = false;
       }
     },
+    storeReceived: async (received) => {
+      const own = new Set(batches.map(({ commandId }) => commandId));
+      const known = new Set(receipts.map(({ serverSeq }) => serverSeq));
+      const unseen = received.filter(({ serverSeq }) => !known.has(serverSeq));
+      if (unseen.length === 0) return;
+      receipts.push(...structuredClone(receiptsOf(unseen, own)));
+      for (const listener of receiptListeners) listener();
+    },
+    receiptsAfter: async (serverSeq) =>
+      structuredClone(
+        receipts.filter((receipt) => receipt.serverSeq > serverSeq),
+      ),
+    lastReceived: async () => receipts.at(-1)?.serverSeq ?? 0,
+    subscribeToReceived: (listener) => {
+      receiptListeners.add(listener);
+      return () => {
+        receiptListeners.delete(listener);
+      };
+    },
     load: async () => structuredClone(batches),
     count: async () => batches.length,
     append: async (batch) => {
@@ -83,17 +132,58 @@ function isKnown(state: PosState, { commandId }: CommandBatch): boolean {
   return Object.hasOwn(state.applied, commandId);
 }
 
+type Confirmed = { state: PosState; upTo: number };
+
+type Confirmation = {
+  confirmed: Confirmed;
+  accepted: readonly ServerBatch[];
+  failure: Error | null;
+};
+
+const NOTHING_CONFIRMED: Confirmed = { state: emptyState(), upTo: 0 };
+
+function asError(cause: unknown): Error {
+  return cause instanceof Error ? cause : new Error(String(cause));
+}
+
+function confirmAll(
+  { state, upTo }: Confirmed,
+  received: readonly ServerBatch[],
+): Confirmed {
+  return {
+    state: replay(
+      received.map(({ batch }) => batch),
+      state,
+    ),
+    upTo: received.at(-1)?.serverSeq ?? upTo,
+  };
+}
+
+function withBatches(
+  receipts: readonly Receipt[],
+  own: readonly CommandBatch[],
+): ServerBatch[] {
+  const ownById = new Map(own.map((batch) => [batch.commandId, batch]));
+  return receipts.map(({ serverSeq, commandId, batch }) => {
+    const content = batch ?? ownById.get(commandId);
+    if (!content) throw new Error(`Received ${commandId} without its content`);
+    return { serverSeq, batch: content };
+  });
+}
+
 type HeardBatch = { batch: CommandBatch; position: number };
 
 export class PosStore {
   private readonly listeners = new Set<() => void>();
   private batches: CommandBatch[] = [];
   private readonly acknowledged = new Set<string>();
-  private state: PosState = replay([]);
+  private confirmed = NOTHING_CONFIRMED;
+  private state: PosState = emptyState();
   private problem: Error | null = null;
   private recovery: Promise<void> | null = null;
   private buffered: HeardBatch[] = [];
   private unsubscribeStorage: () => void = () => {};
+  private unsubscribeReceived: () => void = () => {};
 
   private constructor(private readonly storage: JournalStorage) {}
 
@@ -104,14 +194,15 @@ export class PosStore {
     store.unsubscribeStorage = storage.subscribe((batch, position) => {
       const heard = { batch: structuredClone(batch), position };
       if (!loaded) buffer.push(heard);
-      else store.receive(heard);
+      else store.hear(heard);
     });
     try {
-      const batches = await storage.load();
-      store.state = replay(batches);
-      store.batches = store.uniqueBatches(batches);
+      await store.loadJournal();
       loaded = true;
-      for (const heard of buffer) store.receive(heard);
+      store.unsubscribeReceived = storage.subscribeToReceived(() =>
+        store.hearReceived(),
+      );
+      for (const heard of buffer) store.hear(heard);
       await store.recovered();
       await store.hearAcknowledged(store.batches);
       return store;
@@ -156,6 +247,31 @@ export class PosStore {
     await this.run(() => batch);
   }
 
+  receivedUpTo(): number {
+    return this.confirmed.upTo;
+  }
+
+  receive(received: readonly ServerBatch[]): Promise<void> {
+    return this.storage.exclusive(async () => {
+      await this.catchUp();
+      const unseen = structuredClone(
+        received.filter(({ serverSeq }) => serverSeq > this.confirmed.upTo),
+      );
+      const { confirmed, accepted, failure } = this.confirm(unseen);
+      if (accepted.length > 0) {
+        try {
+          await this.storage.storeReceived(accepted);
+        } catch (cause) {
+          throw new StorageWriteError(cause);
+        }
+        await this.recovered();
+        if (this.problem) throw new StoreOutOfSyncError();
+        this.settle(confirmed, accepted);
+      }
+      if (failure) throw failure;
+    });
+  }
+
   refresh(): Promise<PosState> {
     return this.storage.exclusive(() => this.catchUp());
   }
@@ -193,12 +309,92 @@ export class PosStore {
 
   close(): void {
     this.unsubscribeStorage();
+    this.unsubscribeReceived();
   }
 
   private unconfirmed(): CommandBatch[] {
-    return this.batches.filter(
+    return this.unreceived().filter(
       ({ commandId }) => !this.acknowledged.has(commandId),
     );
+  }
+
+  private unreceived(): CommandBatch[] {
+    return this.batches.filter(
+      (batch) => !isKnown(this.confirmed.state, batch),
+    );
+  }
+
+  private confirm(received: readonly ServerBatch[]): Confirmation {
+    try {
+      this.requireSameContent(received);
+      const confirmed = confirmAll(this.confirmed, received);
+      return { confirmed, accepted: received, failure: null };
+    } catch {
+      return this.confirmUntilFailure(received);
+    }
+  }
+
+  private confirmUntilFailure(received: readonly ServerBatch[]): Confirmation {
+    let { confirmed } = this;
+    for (const [index, next] of received.entries()) {
+      try {
+        this.requireSameContent([next]);
+        confirmed = confirmAll(confirmed, [next]);
+      } catch (cause) {
+        const failure = asError(cause);
+        return { confirmed, accepted: received.slice(0, index), failure };
+      }
+    }
+    return { confirmed, accepted: received, failure: null };
+  }
+
+  private requireSameContent(received: readonly ServerBatch[]): void {
+    for (const { batch } of received) {
+      if (
+        isKnown(this.state, batch) &&
+        this.state.applied[batch.commandId] !== batchFingerprint(batch)
+      ) {
+        throw new JournalConflictError(batch.commandId);
+      }
+    }
+  }
+
+  private settle(confirmed: Confirmed, received: readonly ServerBatch[]): void {
+    if (confirmed.upTo <= this.confirmed.upTo) return;
+    const waiting = this.unreceived();
+    const alreadyShown = received.every(
+      ({ batch }, index) => waiting[index]?.commandId === batch.commandId,
+    );
+    if (alreadyShown) {
+      this.confirmed = confirmed;
+      return;
+    }
+    const next = replay(
+      waiting.filter((batch) => !isKnown(confirmed.state, batch)),
+      confirmed.state,
+    );
+    this.confirmed = confirmed;
+    this.state = next;
+    this.notify();
+  }
+
+  private hearReceived(): void {
+    this.refresh().catch(() => {});
+  }
+
+  private async loadJournal(): Promise<void> {
+    const receipts = await this.storage.receiptsAfter(0);
+    const batches = this.uniqueBatches(await this.storage.load());
+    const confirmed = confirmAll(
+      NOTHING_CONFIRMED,
+      withBatches(receipts, batches),
+    );
+    this.state = replay(
+      batches.filter((batch) => !isKnown(confirmed.state, batch)),
+      confirmed.state,
+    );
+    this.confirmed = confirmed;
+    this.batches = batches;
   }
 
   private async hearAcknowledged(
@@ -216,13 +412,24 @@ export class PosStore {
     await this.applyUnheardBatches();
     await this.recovered();
     if (this.problem) throw new StoreOutOfSyncError();
+    await this.settleUnheardReceipts();
     return this.state;
+  }
+
+  private async settleUnheardReceipts(): Promise<void> {
+    const { upTo } = this.confirmed;
+    if ((await this.storage.lastReceived()) === upTo) return;
+    const received = withBatches(
+      await this.storage.receiptsAfter(upTo),
+      this.batches,
+    );
+    this.settle(confirmAll(this.confirmed, received), received);
   }
 
   private async applyUnheardBatches(): Promise<void> {
     if ((await this.storage.count()) === this.batches.length) return;
     for (const [position, batch] of (await this.storage.load()).entries()) {
-      if (!isKnown(this.state, batch)) this.receive({ batch, position });
+      if (!isKnown(this.state, batch)) this.hear({ batch, position });
     }
   }
 
@@ -243,7 +450,7 @@ export class PosStore {
     ];
   }
 
-  private receive(heard: HeardBatch): void {
+  private hear(heard: HeardBatch): void {
     if (this.problem) return;
     if (this.recovery) {
       this.buffered.push(heard);
@@ -273,28 +480,24 @@ export class PosStore {
 
   private async resync(): Promise<void> {
     try {
-      let batches = this.uniqueBatches(await this.storage.load());
-      let next = replay(batches);
+      await this.loadJournal();
       while (this.buffered.length > 0) {
         const unseen = this.buffered
           .splice(0)
-          .filter(({ batch }) => !isKnown(next, batch));
+          .filter(({ batch }) => !isKnown(this.state, batch));
         const inTurn = unseen.every(
-          ({ position }, index) => position === batches.length + index,
+          ({ position }, index) => position === this.batches.length + index,
         );
         if (inTurn) {
           const heard = unseen.map(({ batch }) => batch);
-          next = heard.reduce(applyBatch, next);
-          batches.push(...heard);
+          this.state = replay(heard, this.state);
+          this.batches.push(...heard);
         } else {
-          batches = this.uniqueBatches(await this.storage.load());
-          next = replay(batches);
+          await this.loadJournal();
         }
       }
-      this.state = next;
-      this.batches = batches;
     } catch (cause) {
-      this.problem = cause instanceof Error ? cause : new Error(String(cause));
+      this.problem = asError(cause);
     }
     this.recovery = null;
     this.notify();

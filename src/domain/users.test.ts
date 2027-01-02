@@ -20,6 +20,7 @@ import {
   activeUser,
   createUser,
   hasActiveAdmin,
+  hasRepeatedPin,
   isPin,
   registerAdmin,
   resetAdminPin,
@@ -349,4 +350,33 @@ describe("EVL-118 [D] PIN de Admin olvidado", () => {
       });
     },
   );
+});
+
+describe("EVL-209 [B] PIN repetido", () => {
+  const person = (userId: string, pin: string, active = true): User => ({
+    userId,
+    name: "Sofi",
+    role: "mesero",
+    pinDigest: digest(pin),
+    active,
+  });
+
+  it("[B] La misma persona creada en dos dispositivos no se une sola", () => {
+    const [first, second, other] = [
+      person("sofi-1", "4821"),
+      person("sofi-2", "4821"),
+      person("luis", "2222"),
+    ];
+    const users = [first, second, other];
+    expect(users.filter((user) => hasRepeatedPin(users, user))).toEqual([
+      first,
+      second,
+    ]);
+    expect(findUserByPinDigest(users, digest("4821"))).toEqual(first);
+  });
+
+  it("stops warning once only one of them is active", () => {
+    const users = [person("sofi-1", "4821"), person("sofi-2", "4821", false)];
+    expect(users.some((user) => hasRepeatedPin(users, user))).toBe(false);
+  });
 });

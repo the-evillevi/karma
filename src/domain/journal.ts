@@ -370,18 +370,25 @@ function isApplied(
 export function applyBatch(state: PosState, batch: CommandBatch): PosState {
   const identity = batchFingerprint(batch);
   if (isApplied(state, batch, identity)) return state;
-  const next: PosState = {
+  const next = extensibleCopy(state);
+  applyEvents(next, batch, identity);
+  return next;
+}
+
+function extensibleCopy(state: PosState): PosState {
+  return {
     ...state,
     orders: { ...state.orders },
     comandas: { ...state.comandas },
     applied: { ...state.applied },
   };
-  applyEvents(next, batch, identity);
-  return next;
 }
 
-export function replay(batches: readonly CommandBatch[]): PosState {
-  const state = emptyState();
+export function replay(
+  batches: readonly CommandBatch[],
+  from: PosState = emptyState(),
+): PosState {
+  const state = extensibleCopy(from);
   for (const batch of batches) {
     const identity = batchFingerprint(batch);
     if (!isApplied(state, batch, identity)) applyEvents(state, batch, identity);

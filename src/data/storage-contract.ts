@@ -239,6 +239,64 @@ export function describeJournalStorage(
       await subject.cleanup();
     });
 
+    it("keeps what it received in the order of the server, with its place", async () => {
+      const subject = await make();
+      const [first, second, third] = ["op-c", "op-a", "op-b"].map((id) =>
+        batchOf(id, "10:05"),
+      );
+      expect(await subject.storage.lastReceived()).toBe(0);
+      expect(await subject.storage.receiptsAfter(0)).toEqual([]);
+      await subject.storage.storeReceived([
+        { serverSeq: 7, batch: first },
+        { serverSeq: 9, batch: second },
+      ]);
+      await subject.storage.storeReceived([{ serverSeq: 10, batch: third }]);
+      const reopened = await subject.reopen();
+      expect(await reopened.lastReceived()).toBe(10);
+      expect(await reopened.receiptsAfter(0)).toEqual([
+        { serverSeq: 7, commandId: "op-c", batch: first },
+        { serverSeq: 9, commandId: "op-a", batch: second },
+        { serverSeq: 10, commandId: "op-b", batch: third },
+      ]);
+      expect(await reopened.receiptsAfter(9)).toHaveLength(1);
+      expect(await reopened.load()).toEqual([]);
+      expect(await reopened.count()).toBe(0);
+      await subject.cleanup();
+    });
+
+    it("does not store its own operation twice when it receives it back", async () => {
+      const subject = await make();
+      const own = batchOf("op-1", "10:05");
+      await subject.storage.append(own);
+      const received = [{ serverSeq: 3, batch: own }];
+      await subject.storage.storeReceived(received);
+      await subject.storage.storeReceived(received);
+      expect(await subject.storage.receiptsAfter(0)).toEqual([
+        { serverSeq: 3, commandId: "op-1", batch: null },
+      ]);
+      expect(await subject.storage.load()).toEqual([own]);
+      await subject.cleanup();
+    });
+
+    it("tells the other tabs that something was received", async () => {
+      const subject = await make();
+      const other = await subject.secondTab();
+      const heard = vi.fn();
+      const unsubscribe = subject.storage.subscribeToReceived(heard);
+      await other.append(batchOf("op-1", "10:05"));
+      await other.storeReceived([
+        { serverSeq: 1, batch: batchOf("op-2", "10:06") },
+      ]);
+      await eventually(() => expect(heard).toHaveBeenCalledTimes(1));
+      unsubscribe();
+      await other.storeReceived([
+        { serverSeq: 2, batch: batchOf("op-3", "10:07") },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(heard).toHaveBeenCalledTimes(1);
+      await subject.cleanup();
+    });
+
     it("lets only one tab send at a time, without making the other wait", async () => {
       const subject = await make();
       const other = await subject.secondTab();

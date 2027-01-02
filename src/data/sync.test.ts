@@ -20,7 +20,7 @@ import type { SyncServer } from "./sync.ts";
 function fakeServer(failures: ("unreachable" | "response-lost" | "ok")[] = []) {
   let log: readonly CommandBatch[] = [];
   const requests: CommandBatch[] = [];
-  const server: SyncServer = {
+  const server: Pick<SyncServer, "push" | "registerDevice"> = {
     registerDevice: async () => "A",
     async push(batch) {
       requests.push(structuredClone(batch));

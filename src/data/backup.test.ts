@@ -1,16 +1,13 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { User } from "../domain/access.ts";
-import { closeSale, closedSales } from "../domain/checkout.ts";
+import { closedSales } from "../domain/checkout.ts";
 import { saveOrder } from "../domain/commands.ts";
 import { UNKNOWN_DEVICE, folioLetterOf } from "../domain/devices.ts";
 import { replay } from "../domain/journal.ts";
 import type { CommandBatch } from "../domain/journal.ts";
 import {
-  admin,
   americano,
   capturedOn,
-  catalog,
   linesOf,
   luis,
   meta,
@@ -19,100 +16,15 @@ import {
   sofi,
 } from "../domain/testing.ts";
 import { Backup } from "./backup.ts";
-import { fakeConnection } from "./fake-connection.ts";
 import { fakeServer } from "./fake-server.ts";
-import { PosStore, createMemoryStorage } from "./pos-store.ts";
-
-const ACCOUNT = "cuenta-carlos";
-
-const owner: User = {
-  userId: ACCOUNT,
-  name: "Carlos",
-  role: "admin",
-  pinDigest: "digest",
-  active: true,
-};
-
-const ownerCreated: CommandBatch = {
-  ...meta("crear-admin", admin),
-  events: [{ type: "user-created", user: owner }],
-};
-
-async function device(
-  deviceId: string,
-  server = fakeServer(),
-  journal: CommandBatch[] = [ownerCreated],
-) {
-  let operations = 0;
-  const business = fakeConnection({ kept: null });
-  const storage = createMemoryStorage(journal);
-  const store = await PosStore.open(storage);
-  const backup = new Backup({
-    store,
-    business,
-    server,
-    metaFor: (actor) => {
-      operations += 1;
-      return { ...meta(`${deviceId}-op-${operations}`, actor), deviceId };
-    },
-  });
-  async function openAccount() {
-    operations += 1;
-    const id = `${deviceId}-cuenta-${operations}`;
-    const state = await store.run((current) =>
-      saveOrder(
-        current,
-        { ...meta(id, sofi), deviceId },
-        { orderId: id, header: mostrador, lines: linesOf([americano]) },
-      ),
-    );
-    return state.orders[id];
-  }
-  const newAccount = async () => (await openAccount()).folio;
-  async function newSale() {
-    const { orderId } = await openAccount();
-    operations += 1;
-    const id = `${deviceId}-cobro-${operations}`;
-    await store.run((current) =>
-      closeSale(
-        current,
-        { ...meta(id, luis), deviceId },
-        {
-          orderId,
-          tipCents: 0,
-          payment: { method: "cash", receivedCents: 5000 },
-        },
-        catalog.taxRateBps,
-      ),
-    );
-  }
-  async function reopen() {
-    const reopened = await PosStore.open(storage);
-    return new Backup({
-      store: reopened,
-      business,
-      server,
-      metaFor: (actor) => ({ ...meta("sin-usar", actor), deviceId }),
-    });
-  }
-  return {
-    store,
-    storage,
-    backup,
-    business,
-    server,
-    newAccount,
-    newSale,
-    reopen,
-  };
-}
-
-type Device = Awaited<ReturnType<typeof device>>;
-
-async function connect({ business, backup }: Device) {
-  await business.keepSession(ACCOUNT);
-  await backup.register();
-}
+import { PosStore } from "./pos-store.ts";
+import {
+  ACCOUNT,
+  connect,
+  device,
+  ownerCreated,
+  registeredDevice,
+} from "./testing.ts";
 
 describe("EVL-208 [B] Registro del dispositivo", () => {
   it("[B] Cada dispositivo usa su propia letra", async () => {
@@ -197,14 +109,6 @@ describe("EVL-208 [B] Registro del dispositivo", () => {
 const idsOf = (batches: readonly CommandBatch[]) =>
   batches.map(({ commandId }) => commandId);
 
-async function registeredDevice(server = fakeServer()) {
-  const tablet = await device("tablet", server);
-  await connect(tablet);
-  await tablet.backup.send();
-  server.pushed.length = 0;
-  return tablet;
-}
-
 describe("EVL-208 [C] Envío de operaciones", () => {
   it("[C] Sólo el acuse del servidor marca sincronizado", async () => {
     const tablet = await registeredDevice();
@@ -215,7 +119,7 @@ describe("EVL-208 [C] Envío de operaciones", () => {
       if (batch.commandId === charge.commandId) throw new TypeError("offline");
       return push(batch);
     };
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(tablet.store.pendingBatches()).toEqual([charge]);
     expect(
       await tablet.storage.acknowledgedAmong([
@@ -229,11 +133,11 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     const tablet = await registeredDevice();
     tablet.server.setReachable(false);
     for (let sale = 0; sale < 5; sale += 1) await tablet.newSale();
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(tablet.store.pendingBatches()).toHaveLength(10);
 
     tablet.server.setReachable(true);
-    await Promise.all([tablet.backup.send(), tablet.backup.send()]);
+    await Promise.all([tablet.backup.sync(), tablet.backup.sync()]);
     expect(closedSales(replay(tablet.server.log()))).toHaveLength(5);
     expect(tablet.store.pendingBatches()).toEqual([]);
     expect(tablet.store.hasPending()).toBe(false);
@@ -245,12 +149,12 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     const tablet = await registeredDevice();
     await tablet.newSale();
     tablet.server.loseAnswers(true);
-    await tablet.backup.send();
-    await tablet.backup.send();
+    await tablet.backup.sync();
+    await tablet.backup.sync();
     expect(tablet.store.pendingBatches()).toHaveLength(2);
 
     tablet.server.loseAnswers(false);
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(tablet.store.pendingBatches()).toEqual([]);
     const [sale, ...others] = closedSales(replay(tablet.server.log()));
     expect(sale.sale?.settlement.netCents).toBe(5000);
@@ -260,13 +164,13 @@ describe("EVL-208 [C] Envío de operaciones", () => {
   it("[C] Reabrir no reenvía lo confirmado", async () => {
     const tablet = await registeredDevice();
     for (let sale = 0; sale < 5; sale += 1) await tablet.newSale();
-    await tablet.backup.send();
+    await tablet.backup.sync();
     await tablet.newAccount();
     const [pending] = tablet.store.pendingBatches();
     tablet.server.pushed.length = 0;
 
     const reopened = await tablet.reopen();
-    await reopened.send();
+    await reopened.sync();
     expect(tablet.server.pushed).toEqual([pending.commandId]);
   });
 
@@ -288,7 +192,7 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     const before = [...known, ...open];
     const tablet = await device("tablet", fakeServer(), before);
     await connect(tablet);
-    await tablet.backup.send();
+    await tablet.backup.sync();
 
     expect(tablet.server.log().slice(0, before.length)).toEqual(before);
     const uploaded = replay(tablet.server.log());
@@ -331,7 +235,7 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     await tablet.server.push(foreign);
     await save("o-1", "op-123");
     await save("o-2", "op-124");
-    await tablet.backup.send();
+    await tablet.backup.sync();
 
     expect(tablet.server.log().at(-1)).toEqual(foreign);
     expect(idsOf(tablet.store.pendingBatches())).toEqual(["op-123", "op-124"]);
@@ -341,14 +245,14 @@ describe("EVL-208 [C] Envío de operaciones", () => {
   it("sends nothing without a session or before the device has its letter", async () => {
     const tablet = await device("tablet");
     await tablet.newAccount();
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(tablet.server.pushed).toEqual([]);
 
     await tablet.business.keepSession(ACCOUNT);
     tablet.server.registerDevice = async () => {
       throw new TypeError("Failed to fetch");
     };
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(tablet.server.pushed).toEqual([]);
   });
 
@@ -356,8 +260,8 @@ describe("EVL-208 [C] Envío de operaciones", () => {
     const tablet = await registeredDevice();
     const otherTab = await tablet.reopen();
     await tablet.newSale();
-    await tablet.backup.send();
-    await otherTab.send();
+    await tablet.backup.sync();
+    await otherTab.sync();
     expect(tablet.server.pushed).toHaveLength(2);
   });
 });
@@ -394,9 +298,9 @@ describe("EVL-208 [C] Dos pestañas", () => {
     await tablet.newAccount();
     late = true;
     await tablet.newAccount();
-    await tablet.backup.send();
+    await tablet.backup.sync();
     expect(store.hasPending()).toBe(true);
-    await otherTab.send();
+    await otherTab.sync();
     expect(tablet.server.pushed).toHaveLength(2);
     expect(store.hasPending()).toBe(false);
   });
@@ -453,18 +357,30 @@ describe("EVL-208 [C] Cuándo se envía", () => {
     expect(tablet.store.hasPending()).toBe(false);
   });
 
-  it("tries every 30 seconds only while something is pending", async () => {
+  it("sends again within seconds, and then every 30 seconds, until nothing is pending", async () => {
     const tablet = await startedDevice();
     stop = tablet.backup.start();
+    await settled();
     tablet.server.setReachable(false);
+    const { accountId } = tablet.business;
+    const began = Date.now();
+    const attempts = new Set<number>();
+    tablet.business.accountId = () => {
+      attempts.add((Date.now() - began) / 1000);
+      return accountId();
+    };
     await tablet.newAccount();
-    await vi.advanceTimersByTimeAsync(HALF_MINUTE * 2);
+    await vi.advanceTimersByTimeAsync(77_000);
+    expect([...attempts]).toEqual([0, 1, 3, 8, 18, 48]);
     expect(tablet.store.hasPending()).toBe(true);
     tablet.server.setReachable(true);
-    await vi.advanceTimersByTimeAsync(HALF_MINUTE - 1000);
-    expect(tablet.store.hasPending()).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
     expect(tablet.store.hasPending()).toBe(false);
+    const sent = tablet.server.pushed.length;
+    await vi.advanceTimersByTimeAsync(HALF_MINUTE * 2);
+    expect(tablet.server.pushed).toHaveLength(sent);
+    expect([...attempts].slice(-3)).toEqual([78, 108, 138]);
+    stop();
     expect(vi.getTimerCount()).toBe(0);
   });
 

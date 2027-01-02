@@ -4,13 +4,15 @@ import {
   registerDevice,
 } from "../domain/devices.ts";
 import type { Actor, CommandMeta } from "../domain/journal.ts";
-import { accountActor, isKnownUser } from "../domain/users.ts";
+import { accountActor, isKnownUser, mayConnect } from "../domain/users.ts";
+import { AccountSignInError } from "./business-account.ts";
 import type { BusinessConnection } from "./business-account.ts";
 import type { PosStore } from "./pos-store.ts";
 import { syncPending } from "./sync.ts";
 import type { SyncServer } from "./sync.ts";
 
-const RETRY_MS = 30_000;
+const ASK_AGAIN_MS = 30_000;
+const RETRY_MS = [1000, 2000, 5000, 10_000];
 
 export type BackupOptions = {
   store: PosStore;
@@ -21,36 +23,63 @@ export type BackupOptions = {
 
 export class Backup {
   private started = false;
-  private sending: Promise<void> | null = null;
+  private syncing: Promise<void> | null = null;
   private requested = false;
-  private retry: ReturnType<typeof setTimeout> | undefined;
+  private mustAsk = false;
+  private registered = false;
+  private announced = 0;
+  private failures = 0;
+  private next: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: BackupOptions) {}
 
   start(): () => void {
-    const { store, business } = this.options;
-    const send = () => void this.send();
-    const unsubscribeStore = store.subscribe(send);
-    const unsubscribeBusiness = business.subscribe(send);
-    window.addEventListener("online", send);
+    const { store, business, server } = this.options;
+    const ask = () => void this.sync();
+    const askAfresh = () => {
+      this.failures = 0;
+      ask();
+    };
+    const unsubscribeStore = store.subscribe(() => void this.syncIfNeeded());
+    const unsubscribeBusiness = business.subscribe(ask);
+    const unsubscribeServer = server.subscribeToBatches((serverSeq) => {
+      this.announced = Math.max(this.announced, serverSeq);
+      void this.syncIfNeeded();
+    }, askAfresh);
+    window.addEventListener("online", askAfresh);
+    window.addEventListener("visibilitychange", askAfresh);
     this.started = true;
-    send();
+    ask();
     return () => {
       this.started = false;
-      clearTimeout(this.retry);
+      clearTimeout(this.next);
       unsubscribeStore();
       unsubscribeBusiness();
-      window.removeEventListener("online", send);
+      unsubscribeServer();
+      window.removeEventListener("online", askAfresh);
+      window.removeEventListener("visibilitychange", askAfresh);
     };
   }
 
-  send(): Promise<void> {
-    this.requested = true;
-    this.sending ??= this.sendWhileRequested().finally(() => {
-      this.sending = null;
-      this.retryLater();
-    });
-    return this.sending;
+  sync(): Promise<void> {
+    this.mustAsk = true;
+    return this.syncIfNeeded();
+  }
+
+  async catchUp(): Promise<void> {
+    const { store, business, server } = this.options;
+    const accountId = await business.accountId();
+    const { users } = store.getState();
+    if (!accountId) throw new AccountSignInError("unavailable");
+    if (!mayConnect(users, accountId)) {
+      throw new AccountSignInError("other-account");
+    }
+    let hasMore = true;
+    while (hasMore) {
+      const page = await server.batchesAfter(store.receivedUpTo());
+      await store.receive(page.batches);
+      hasMore = page.hasMore;
+    }
   }
 
   async register(): Promise<boolean> {
@@ -71,19 +100,49 @@ export class Backup {
     }
   }
 
-  private async sendWhileRequested(): Promise<void> {
-    const { store, business } = this.options;
-    try {
-      while (this.requested) {
-        this.requested = false;
-        const accountId = await business.accountId();
-        if (accountId && store.hasPending()) {
-          await store.sendInTurn(() => this.sendPending());
-        }
+  private syncIfNeeded(): Promise<void> {
+    this.requested = true;
+    this.syncing ??= this.syncWhileRequested().finally(() => {
+      this.syncing = null;
+      this.askLater();
+    });
+    return this.syncing;
+  }
+
+  private async syncWhileRequested(): Promise<void> {
+    while (this.requested) {
+      this.requested = false;
+      try {
+        await this.sendAndReceive();
+      } catch (error) {
+        console.error(error);
       }
-    } catch (error) {
-      console.error(error);
     }
+  }
+
+  private async sendAndReceive(): Promise<void> {
+    const { store, business } = this.options;
+    if (!(await business.accountId())) return;
+    if (!store.hasPending() && !this.isBehind() && this.registered) return;
+    await store.sendInTurn(async () => {
+      if (store.hasPending()) await this.sendPending();
+      if (this.isBehind()) await this.askForMissing();
+      this.registered = await this.register();
+    });
+  }
+
+  private async askForMissing(): Promise<void> {
+    this.mustAsk = false;
+    try {
+      await this.catchUp();
+    } catch (error) {
+      this.mustAsk = true;
+      throw error;
+    }
+  }
+
+  private isBehind(): boolean {
+    return this.mustAsk || this.announced > this.options.store.receivedUpTo();
   }
 
   private async sendPending(): Promise<void> {
@@ -97,9 +156,12 @@ export class Backup {
     });
   }
 
-  private retryLater(): void {
-    clearTimeout(this.retry);
-    if (!this.started || !this.options.store.hasPending()) return;
-    this.retry = setTimeout(() => void this.send(), RETRY_MS);
+  private askLater(): void {
+    clearTimeout(this.next);
+    if (!this.started) return;
+    const isUpToDate = !this.options.store.hasPending() && !this.isBehind();
+    const wait = isUpToDate ? undefined : RETRY_MS[this.failures];
+    this.failures = isUpToDate ? 0 : this.failures + 1;
+    this.next = setTimeout(() => void this.sync(), wait ?? ASK_AGAIN_MS);
   }
 }

@@ -3,7 +3,12 @@ import type { Page } from "@playwright/test";
 import { closedSales } from "../src/domain/checkout.ts";
 import { replay } from "../src/domain/journal.ts";
 import { PIN, addProduct, fillAccount, signIn, typePin } from "./helpers.ts";
-import { NEW_DEVICE, fakeSupabase } from "./supabase.ts";
+import {
+  NEW_DEVICE,
+  authorizedBusiness,
+  fakeSupabase,
+  newBusiness,
+} from "./supabase.ts";
 
 const NOTICE = "Inicia sesión para respaldar tus ventas";
 
@@ -23,7 +28,7 @@ test("[C] Reconectar envía cada operación una sola vez", async ({
   page,
   context,
 }) => {
-  const supabase = await fakeSupabase(context);
+  const supabase = await fakeSupabase(context, await authorizedBusiness());
   const sales = () => closedSales(replay(supabase.log())).length;
   await page.goto("/");
   await signIn(page, PIN.barra);
@@ -51,7 +56,7 @@ test("[C] Reconectar envía cada operación una sola vez", async ({
 });
 
 test("two tabs send each operation once", async ({ context }) => {
-  const supabase = await fakeSupabase(context);
+  const supabase = await fakeSupabase(context, await authorizedBusiness());
   const tabs = [await context.newPage(), await context.newPage()];
   for (const tab of tabs) {
     await tab.goto("/");
@@ -63,7 +68,7 @@ test("two tabs send each operation once", async ({ context }) => {
 });
 
 test("[A] Sin sesión válida se sigue vendiendo", async ({ page, context }) => {
-  const supabase = await fakeSupabase(context);
+  const supabase = await fakeSupabase(context, await authorizedBusiness());
   await page.goto("/");
   await page.evaluate(() => window.localStorage.removeItem("karma.session.v1"));
   await page.reload();
@@ -89,7 +94,7 @@ test.describe("teléfono nuevo", () => {
     page,
     context,
   }) => {
-    await fakeSupabase(context, { devices: ["tablet"] });
+    await fakeSupabase(context, newBusiness([], ["tablet"]));
     await page.goto("/");
     await fillAccount(page);
     await expect(page.getByText("Crea tu PIN de Admin")).toBeVisible();

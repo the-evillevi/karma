@@ -31,6 +31,10 @@ export function hasActiveAdmin(users: readonly User[]): boolean {
   return users.some((user) => user.active && user.role === "admin");
 }
 
+export function mayConnect(users: readonly User[], accountId: string): boolean {
+  return users.length === 0 || isKnownUser(users, accountId);
+}
+
 export function isKnownUser(users: readonly User[], userId: string): boolean {
   return users.some((user) => user.userId === userId);
 }
@@ -42,6 +46,18 @@ export function accountActor(state: PosState, accountId: string): Actor {
     name: owner?.name ?? ROLE_LABELS.admin,
     role: "admin",
   };
+}
+
+export function hasRepeatedPin(users: readonly User[], user: User): boolean {
+  return (
+    user.active &&
+    users.some(
+      (other) =>
+        other.active &&
+        other.userId !== user.userId &&
+        other.pinDigest === user.pinDigest,
+    )
+  );
 }
 
 function requireManager(meta: CommandMeta): void {

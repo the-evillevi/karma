@@ -1,10 +1,17 @@
 import type { CommandBatch } from "../domain/journal.ts";
 import { nextToSync } from "../domain/sync.ts";
-import type { PushResult } from "../domain/sync.ts";
+import type { PushResult, ServerBatch } from "../domain/sync.ts";
+
+export type ServerPage = { batches: ServerBatch[]; hasMore: boolean };
 
 export interface SyncServer {
   registerDevice(deviceId: string): Promise<string>;
   push(batch: CommandBatch): Promise<PushResult>;
+  batchesAfter(serverSeq: number): Promise<ServerPage>;
+  subscribeToBatches(
+    onBatch: (serverSeq: number) => void,
+    onListening: () => void,
+  ): () => void;
 }
 
 export type SyncReport = {
@@ -15,7 +22,7 @@ export type SyncReport = {
 };
 
 async function pushOrFail(
-  server: SyncServer,
+  server: Pick<SyncServer, "push">,
   batch: CommandBatch,
 ): Promise<PushResult | "network"> {
   try {
@@ -28,7 +35,7 @@ async function pushOrFail(
 export async function syncPending(input: {
   journal: readonly CommandBatch[];
   acknowledged: ReadonlySet<string>;
-  server: SyncServer;
+  server: Pick<SyncServer, "push">;
   onAcknowledged?: (commandId: string) => Promise<void>;
 }): Promise<SyncReport> {
   const pending = nextToSync(input.journal, input.acknowledged);
